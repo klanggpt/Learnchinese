@@ -51,7 +51,7 @@ header{background:#ffffff}
 .reading-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 26px}
 .reading-card{display:grid;grid-template-columns:90px minmax(0,1fr);align-items:center;gap:15px;padding:20px 0;border-bottom:1px solid var(--line)}
 .reading-cover{height:110px;display:grid;place-items:center;border-radius:3px 9px 9px 3px;background:#dae4fb;color:#35498c;padding:9px;border-left:4px solid #a4b4e5}
-.reading-cover span{font:1.3rem/1.15 var(--cn);writing-mode:vertical-rl;max-height:95px;letter-spacing:.12em}
+.reading-cover span{font:1.06rem/1.15 var(--cn);writing-mode:vertical-rl;max-height:100%;height:100%;letter-spacing:.03em;text-align:center}.reading-cover{overflow:hidden}.reading-card.news .reading-cover span{font-size:.96rem}
 .reading-card:nth-child(3n+2) .reading-cover{background:#f7dfcb;color:#6e3d25;border-color:#d7aa89}
 .reading-card:nth-child(3n) .reading-cover{background:#d9e9e7;color:#235c57;border-color:#8db4ad}
 .reading-card.news .reading-cover{background:#293b60;color:#f4f6ff;border-color:#7789a9}

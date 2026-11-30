@@ -61,7 +61,7 @@ function mapPage(){
 function listWords(words){return words.map(w=>act('lookup','<b lang="zh-Hans">'+w+'</b><i>'+content.nodes[w].pinyin+'</i><span>'+content.nodes[w].thai+'</span>','dictrow','data-word="'+w+'"')).join('')}
 function resetLesson(id){stopMedia();activeLesson=id;step=0;result=null;hint=false;translated=new Set()}
 function notice(){return result?'<div class="message '+(result.ok?'':'error')+'" role="status">'+escapeHtml(result.text)+'</div>':''}
-function choices(items,name){return items.map((x,i)=>act(name,escapeHtml(x),'option','data-index="'+i+'" '+(result?.ok?'disabled':''))).join('')}
+function choices(items,name){const locked=name==='reviewAnswer'?review?.done:result?.ok;return items.map((x,i)=>act(name,escapeHtml(x),'option','data-index="'+i+'" '+(locked?'disabled':''))).join('')}
 function lessonPage(l){const back='<a class="sub" href="#book">‹ บทเรียนทั้งหมด</a>';const st=['ฟังคำถาม','ลองพูดตอบ','อ่านเรื่องสั้น','เขียนตอบ'];if(step===4)return '<section class="task stack">'+back+intro('จบบทเรียนแล้ว',l.title)+'<div class="sheet stack"><h2>กลับมาใช้คำนี้อีกครั้ง</h2><p>คำและทักษะที่ฝึกอยู่ในหน้าทบทวน</p><a class="primary" href="#review">เปิดหน้าทบทวน</a> '+act('restart','ฝึกบทนี้อีกครั้ง')+'</div></section>';
 let body='';
 if(step===0)body='<h2>ฟังแล้วเลือกความหมาย</h2>'+hear(l.line,'ฟังประโยค',l.id)+' '+act('hint',hint?l.line+' · '+l.pinyin:'ดูคำใบ้','secondary compact')+choices(l.answers,'answer');
