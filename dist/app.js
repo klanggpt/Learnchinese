@@ -1,3 +1,4 @@
+import {buildBranches,expandTrail,renderBranches,chooseDestination} from './branches.js';
 import {gradeReply} from './learning.js';
 import {endpoint,publishableKey} from './config.js';
 import {puzzles} from './composition.js';
@@ -59,6 +60,34 @@ function inlineWord(w){
 let wordPage = 0;
 const wordPageSize = 4;
 let lastView = '';
+let compositionView='path';
+let expandedBranches=new Set();
+function branchKey(){
+  const chain=content.graph[root].paths[compositionIndex];
+  return chain.slice(0,chain.indexOf(selected)+1).join('/');
+}
+function openSelectedTrail(){
+  const chain=content.graph[root].paths[compositionIndex];
+  if(!chain)return;
+  expandedBranches.add(root);
+  expandTrail(expandedBranches,chain,selected);
+}
+function centerGraph(){
+  const frame=document.querySelector('.kg-scroll');
+  const button=frame?.querySelector('.kg-box[data-active="true"] .kg-term');
+  if(!button)return;
+  const bounds=button.getBoundingClientRect(),port=frame.getBoundingClientRect();
+  frame.scrollLeft+=bounds.left+bounds.width/2-(port.left+port.width/2);
+}
+function focusBranch(key,action='inspectBranch'){
+  const button=Array.from(document.querySelectorAll('.kg-box button')).find(b=>b.dataset.key===key && b.dataset.action===action);
+  const frame=document.querySelector('.kg-scroll');
+  if(!button||!frame)return;
+  const bounds=button.getBoundingClientRect(),port=frame.getBoundingClientRect();
+  frame.scrollLeft+=bounds.left+bounds.width/2-(port.left+port.width/2);
+  button.focus({preventScroll:true});
+}
+
 
 const $=s=>document.querySelector(s);
 const el=$('#app'), search=$('#searchDialog');
@@ -82,7 +111,7 @@ function recordState(){if(recordUrl)URL.revokeObjectURL(recordUrl);recordUrl=nul
 function stopMedia(){if(playing){playing.pause();playing=null}window.speechSynthesis?.cancel();recordState()}
 function page(){return (location.hash.slice(1).split('/')[0]||'map')}
 function navigate(hash){if(location.hash==='#'+hash)render();else location.hash=hash}
-function selectRoot(w){root=w;wordPage=0;compositionIndex=0;tappedNode='';const g=content.graph[root];route=g.words.length?'words':'parts';selected=g.words[0]||g.paths[0]?.[1]||root}
+function selectRoot(w){root=w;wordPage=0;compositionIndex=0;expandedBranches=new Set([w]);tappedNode='';const g=content.graph[root];route=g.words.length?'words':'parts';selected=g.words[0]||g.paths[0]?.[1]||root}
 const initialQuiz={人:'休',口:'入口',水:'河',手:'打',木:'林',车:'车站'};
 let buildQuiz=null;
 function quizFor(w){const pool=[w,...puzzles[w].slice(3)];for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}return {w,pool,answer:null}}
@@ -106,22 +135,25 @@ function selectComposition(index){
 function rememberPath(){
   const params=new URLSearchParams(originQuery());
   if(route==='parts')params.set('path',content.graph[root].paths[compositionIndex].at(-1));
+  if(route==='parts' && compositionView==='branches')params.set('view','branches');
   const query=params.toString();
   const hash='#map/'+encodeURIComponent(root)+'/'+encodeURIComponent(selected)+(query?'?'+query:'');
-  history.replaceState(history.state,'',hash);
+  history.replaceState({...history.state,atlasBranches:compositionView==='branches'?[...expandedBranches]:null},'',hash);
   lastMapUrl=location.hash;
 }
 
 function compositionGraph(paths){
   const path=paths[compositionIndex] || paths[0];
   if(!path)return '';
-  let picker='';
-  if(paths.length>1){
-    const options=paths.map((chain,i)=>{
-      const end=chain.at(-1), n=content.nodes[end];
-      return '<option value="'+i+'" '+(i===compositionIndex?'selected':'')+'>'+escapeHtml(end+' · '+n.pinyin+' · '+n.thai)+'</option>';
-    }).join('');
-    picker='<label class="path-picker" for="composition-path">เลือกคำปลายทาง</label><div class="path-choice"><select id="composition-path">'+options+'</select>'+icon('chev')+'</div>';
+  const end=path.at(-1), entry=content.nodes[end];
+  const modeButton=(id,label)=>act('compositionView',icon(id==='branches'?'map':'book')+label,'atlas-view','data-view="'+id+'" aria-pressed="'+(compositionView===id)+'"');
+  const modes='<div class="atlas-views" role="group" aria-label="มุมมองการประกอบอักษร">'+modeButton('path','เส้นทาง')+modeButton('branches','แผนผังแตกกิ่ง')+'</div>';
+  const picker=paths.length===1?'':act('destinations','<span class="destination-current"><small>คำปลายทาง</small><span>'+withReading(end)+'<span>'+escapeHtml(entry.thai)+'</span></span></span><span class="destination-change">เปลี่ยนคำ '+icon('chev')+'</span>','destination-trigger','id="composition-path" aria-haspopup="dialog" aria-controls="destination-dialog"');
+  if(compositionView==='branches'){
+    const tree=buildBranches(paths);
+    const hasCollapsed=paths.some(chain=>chain.slice(0,-1).some((_,i)=>!expandedBranches.has(chain.slice(0,i+1).join('/'))));
+    const graphic=renderBranches({tree,nodes:content.nodes,expanded:expandedBranches,selected:branchKey(),escapeHtml});
+    return modes+picker+'<div class="kg-toolbar"><span>แตะคำเพื่อดูความหมาย</span>'+act('branchDepth',hasCollapsed?'ขยายทุกกิ่ง':'ย่อกิ่ง','text-button','data-expand="'+hasCollapsed+'"')+'</div>'+graphic+inlineWord(selected);
   }
   const steps=path.map((term,i)=>{
     const n=content.nodes[term], last=i===path.length-1;
@@ -130,15 +162,44 @@ function compositionGraph(paths){
       +'<span class="step-copy"><small>'+role+'</small><span>'+escapeHtml(n.thai)+'</span></span>';
     return '<li class="path-step'+(last?' last-step':'')+'">'+act('node',copy,'step-button','aria-pressed="'+(term===selected)+'" data-word="'+escapeHtml(term)+'"')+inlineWord(term)+'</li>';
   }).join('');
-  return '<div class="path-study">'+picker+'<ol class="character-path" aria-label="เส้นทางประกอบอักษร">'+steps+'</ol></div>';
+  return '<div class="path-study">'+modes+picker+'<ol class="character-path" aria-label="เส้นทางประกอบอักษร">'+steps+'</ol></div>';
 }
 
-document.addEventListener('change',event=>{
-  if(event.target.id!=='composition-path')return;
-  selectComposition(Number(event.target.value));
-  rememberPath();render();
-  document.querySelector('#composition-path')?.focus({preventScroll:true});
+const destinationDialog=document.querySelector('#destination-dialog');
+destinationDialog.addEventListener('click',event=>{
+  if(event.target!==destinationDialog)return;
+  const box=destinationDialog.getBoundingClientRect();
+  if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)destinationDialog.close();
 });
+
+function showDestinations(){
+  const paths=content.graph[root].paths;
+  chooseDestination(destinationDialog,paths,content.nodes,compositionIndex,index=>{
+    selectComposition(index);
+    if(compositionView==='branches'){
+      selected=paths[index].at(-1);
+      tappedNode=selected;
+      openSelectedTrail();
+    }
+    rememberPath();render();
+    if(compositionView==='branches')focusBranch(branchKey());
+    else document.querySelector('#composition-path')?.focus({preventScroll:true});
+  },icon);
+}
+
+function actOnBranch(action,key){
+  const chain=key.split('/');
+  const paths=content.graph[root].paths;
+  const matches=path=>chain.every((term,i)=>path[i]===term);
+  if(!matches(paths[compositionIndex]))compositionIndex=paths.findIndex(matches);
+  if(compositionIndex<0)return;
+  selected=chain.at(-1);tappedNode=selected;
+  if(action==='toggleBranch'){
+    if(expandedBranches.has(key))expandedBranches.delete(key);
+    else expandedBranches.add(key);
+  }
+  rememberPath();render();focusBranch(key,action);
+}
 
 function intro(title,sub){return '<div class="intro"><h1>'+title+'</h1><p>'+sub+'</p></div>'}
 function wordControls(words){
@@ -196,7 +257,18 @@ let item='',target='';try{item=decodeURIComponent(param);target=decodeURICompone
 const params=new URLSearchParams(query);
 const origin=articles.find(story=>story.id===params.get('from'));
 originStory=origin?.id||'';originLine=Math.min(Math.max(parseInt(params.get('line'),10)||0,0),(origin?.lines.length||1)-1);
-if(tab==='map' && content.roots[item] && lastMapUrl!==location.hash){showFamily(item,target,params.get('path'));lastMapUrl=location.hash}
+if(tab==='map' && Object.hasOwn(content.roots,item) && lastMapUrl!==location.hash){
+  showFamily(item,target,params.get('path'));
+  compositionView=params.get('view')==='branches'?'branches':'path';
+  if(compositionView==='branches'&&content.graph[root].paths.length){
+    route='parts';
+    const chain=content.graph[root].paths[compositionIndex];
+    if(!chain.includes(selected))selected=root;
+    if(Array.isArray(history.state?.atlasBranches))expandedBranches=new Set(history.state.atlasBranches);
+    else openSelectedTrail();
+  }
+  lastMapUrl=location.hash;
+}
 if(tab!=='map')lastMapUrl='';
 const writing=tab==='write'&&Object.hasOwn(content.nodes,item);
 document.body.classList.toggle('is-writing',writing);
@@ -207,13 +279,32 @@ else if(tab==='review')el.innerHTML=reviewPage();else if(tab==='word'&&Object.ha
 const view=[tab,item,tab==='map'||!tab?root:'',tab==='book'?step:''].join('/');
 if(lastView!==view&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const target=el.querySelector('.hero,.reading-list,.reader-title,.tracing-frame,.task .sheet,.lessons,.detail');target?.animate([{opacity:.45,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:240,easing:'ease-out'})}
 lastView=view;
+if(document.querySelector('.kg-scroll'))centerGraph();
 }
 const catalogue=createCatalogue(search,()=>content,
   term=>{selectRoot(term);lastMapUrl='';navigate('map/'+encodeURIComponent(term)+originQuery())},
   (term, inCategory)=>{if(inCategory){selected=term;tappedNode=term;wordPage=Math.floor(content.graph[root].words.indexOf(term)/wordPageSize);render();document.querySelector('#detail')?.scrollIntoView({block:'nearest'})}else navigate('word/'+encodeURIComponent(term))});
 async function record(){if(recorder?.state==='recording'){recorder.stop();return}if(recordPending)return;if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){notify('เบราว์เซอร์นี้ไม่รองรับการอัดเสียง ลองพูดตามเสียงตัวอย่างได้');return}recordPending=true;const hash=location.hash;try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});if(hash!==location.hash||step!==1){stream.getTracks().forEach(t=>t.stop());return}recordState();const r=new MediaRecorder(stream);recorder=r;const chunks=[];r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};r.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(recorder!==r)return;recordUrl=URL.createObjectURL(new Blob(chunks,{type:r.mimeType}));render()};r.start();render()}catch{notify('เปิดไมโครโฟนไม่ได้ ลองอนุญาตไมค์หรือฝึกพูดตามตัวอย่าง')}finally{recordPending=false}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||!content)return;const a=b.dataset.action,w=b.dataset.word,l=getLesson(),i=Number(b.dataset.index);
-switch(a){case 'quiz':buildQuiz=null;navigate('quiz/'+encodeURIComponent(w));return;case 'combine':{const old=buildQuiz.answer;buildQuiz.answer=w;track(buildQuiz.w,'form',w===buildQuiz.w,!!old);break}case 'moreQuiz':{const candidates=Object.keys(puzzles).filter(k=>k!==buildQuiz.w);const next=candidates[Math.floor(Math.random()*candidates.length)];buildQuiz=null;navigate('quiz/'+encodeURIComponent(next));return}case 'audio':play(b.dataset.text,b.dataset.file);return;case 'roots':catalogue.open('roots');return;case 'category':catalogue.open('category',root);return;
+switch(a){
+case 'destinations':showDestinations();return;
+case 'closeDestinations':destinationDialog.close();return;
+case 'compositionView':
+  compositionView=b.dataset.view;
+  if(compositionView==='branches')openSelectedTrail();
+  rememberPath();render();
+  document.querySelector('.atlas-view[aria-pressed="true"]')?.focus({preventScroll:true});
+  if(compositionView==='branches')centerGraph();
+  return;
+case 'inspectBranch':case 'toggleBranch':actOnBranch(a,b.dataset.key);return;
+case 'branchDepth':
+  expandedBranches=new Set([root]);
+  if(b.dataset.expand==='true')for(const chain of content.graph[root].paths)expandTrail(expandedBranches,chain,chain.at(-1));
+  else {selected=root;tappedNode=''}
+  rememberPath();render();centerGraph();
+  document.querySelector('[data-action="branchDepth"]')?.focus({preventScroll:true});
+  return;
+case 'quiz':buildQuiz=null;navigate('quiz/'+encodeURIComponent(w));return;case 'combine':{const old=buildQuiz.answer;buildQuiz.answer=w;track(buildQuiz.w,'form',w===buildQuiz.w,!!old);break}case 'moreQuiz':{const candidates=Object.keys(puzzles).filter(k=>k!==buildQuiz.w);const next=candidates[Math.floor(Math.random()*candidates.length)];buildQuiz=null;navigate('quiz/'+encodeURIComponent(next));return}case 'audio':play(b.dataset.text,b.dataset.file);return;case 'roots':catalogue.open('roots');return;case 'category':catalogue.open('category',root);return;
 case 'wordPage':wordPage+=Number(b.dataset.delta);selected=content.graph[root].words[wordPage*wordPageSize];break;case 'route':tappedNode='';route=b.dataset.route;wordPage=0;if(route==='parts')selectComposition(compositionIndex);else selected=content.graph[root].words[0];rememberPath();break;case 'node':selected=w;tappedNode=w;if(route==='parts')rememberPath();render();{
  const preview=Array.from(document.querySelectorAll('.node-preview')).find(n=>n.offsetParent);
  if(preview){preview.scrollIntoView({block:'nearest'});preview.querySelector('a')?.focus({preventScroll:true})}
@@ -234,7 +325,7 @@ function restoreSentence(){
  if(line){line.scrollIntoView({block:'center'});line.focus({preventScroll:true});return true}
  return false;
 }
-window.addEventListener('hashchange',()=>{if(page()!=='review')review=null;stopMedia();if(!location.hash.startsWith('#book/'))activeLesson='';hint=false;render();if(!restoreSentence())window.scrollTo(0,0)});document.addEventListener('click',e=>reader?.click(e,render));$('.search-icon').innerHTML=icon('search');
+window.addEventListener('hashchange',()=>{if(page()!=='review')review=null;stopMedia();if(destinationDialog.open)destinationDialog.close();if(!location.hash.startsWith('#book/'))activeLesson='';hint=false;render();if(!restoreSentence())window.scrollTo(0,0)});document.addEventListener('click',e=>reader?.click(e,render));$('.search-icon').innerHTML=icon('search');
 function populatePuzzles(data){
   for (const group of Object.values(data.graph)) {
     for (const w of group.words) {
