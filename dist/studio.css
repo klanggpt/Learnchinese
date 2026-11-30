@@ -110,3 +110,32 @@ header{background:#ffffff}
  .node-preview{display:grid;gap:3px;padding:8px 12px;background:#edf1ff;border-radius:7px;font-size:.9rem;scroll-margin-bottom:85px}
  .node-preview [lang]{font-size:1.08rem}.node-preview a{text-decoration:underline;color:#2c458b;width:fit-content;padding:5px 0}
 }
+
+/* One radial family can contain several destinations. Study one chain at a time. */
+.path-study{--path-line:#bdc9df}
+.path-picker{display:block;margin-bottom:5px;color:var(--muted);font-size:.9rem}
+.path-choice{position:relative;margin-bottom:15px}
+.path-choice select{width:100%;min-height:46px;padding:8px 37px 8px 13px;border:1px solid #b6c4dd;border-radius:8px;font:inherit;color:var(--ink);background:#fff;appearance:none;cursor:pointer;text-overflow:ellipsis}
+.path-choice select:focus-visible{outline:3px solid #ac5738;outline-offset:2px}
+.path-choice svg.icon{position:absolute;right:12px;top:50%;width:16px;transform:translateY(-50%) rotate(90deg);pointer-events:none}
+.character-path{list-style:none;margin:0;padding:0}
+.path-step{position:relative;padding:3px 0 3px 23px}
+.path-step::before,.path-step::after{position:absolute;content:"";left:6px;z-index:1;pointer-events:none}
+.path-step::before{top:0;bottom:0;border-left:1.5px solid var(--path-line)}
+.path-step:first-child::before{top:39px}.path-step:last-child::before{bottom:auto;height:39px}
+.path-step::after{top:35px;left:2px;width:7px;height:7px;border:1.5px solid #8c9fbe;background:#fff;border-radius:50%}
+.path-step:has(.step-button[aria-pressed="true"])::after{border-color:#364d96;background:#364d96}
+.step-button{display:grid;grid-template-columns:minmax(70px,auto) 1fr;align-items:center;gap:15px;width:100%;min-height:73px;text-align:start;padding:8px 12px;border:1px solid transparent;border-radius:9px}
+.step-button:hover{background:#f5f7fc}
+.step-button[aria-pressed="true"]{background:#eff3fd;border-color:#c8d3ee}
+.step-term{min-width:63px;text-align:center;display:grid;gap:2px}
+.step-term strong{font:2rem/1.15 var(--cn);color:var(--navy)}
+.step-term small,.atlas-ruby rt,.example-reading{font:500 .94rem/1.35 var(--ui);color:#455990}
+.step-copy{min-width:0;display:grid;gap:2px;line-height:1.45}
+.step-copy small{font-size:.8rem;color:var(--muted)}
+.step-copy>span{font-size:1rem;overflow-wrap:anywhere}
+.path-step .node-preview{margin:3px 0 5px 7px}
+.atlas-ruby{font-family:var(--cn);ruby-position:over}.atlas-ruby rt{font-size:.86rem}
+.example-reading{display:block;margin:3px 0 4px;overflow-wrap:anywhere}
+.formula{font:1.45rem/1.8 var(--cn);padding-top:5px}
+@media(max-width:620px){.path-step{padding-left:17px}.step-button{gap:10px;padding:8px;grid-template-columns:minmax(62px,auto) 1fr}.step-term{min-width:57px}.path-step .node-preview{margin-left:0}.path-choice select{font-size:1rem}}
