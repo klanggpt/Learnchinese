@@ -244,15 +244,15 @@ function choices(items,name){const locked=name==='reviewAnswer'?review?.done:res
 function lessonPage(l){const back='<a class="sub" href="#book">‹ บทเรียนทั้งหมด</a>';const st=['ฟังคำถาม','ลองพูดตอบ','อ่านเรื่องสั้น','เขียนตอบ'];if(step===4)return '<section class="task stack">'+back+intro('จบบทเรียนแล้ว',l.title)+'<div class="sheet stack"><h2>กลับมาใช้คำนี้อีกครั้ง</h2><p>คำและทักษะที่ฝึกอยู่ในหน้าทบทวน</p><a class="primary" href="#review">เปิดหน้าทบทวน</a> '+act('restart','ฝึกบทนี้อีกครั้ง')+'</div></section>';
 let body='';
 if(step===0)body='<h2>ฟังแล้วเลือกความหมาย</h2>'+hear(l.line,'ฟังประโยค',l.id)+' '+act('hint',hint?l.line+' · '+l.pinyin:'ดูคำใบ้','secondary compact')+choices(l.answers,'answer');
-if(step===1)body='<h2>ลองตอบด้วยเสียงของคุณ</h2><div class="word-big" lang="zh-Hans">'+l.reply+'</div><p>'+l.replyThai+'</p><div class="row wrap">'+hear(l.reply,'ฟังตัวอย่าง',l.id+'-reply')+act('record',icon('mic')+(recorder?.state==='recording'?'หยุดอัดเสียง':'อัดเสียงตัวเอง'),'secondary compact')+'</div>'+(recordUrl?'<audio controls src="'+recordUrl+'"></audio>':'')+'<p class="tiny">ฟังเทียบกับตัวอย่างได้ เสียงที่อัดจะอยู่ในหน้านี้จนกดไปต่อ</p>';
-if(step===2) body='<h2>อ่านเรื่องที่'+l.location.replace(/^ที่/,'')+'</h2><p class="tiny">แตะประโยคเพื่อดูความหมาย</p>'+l.story.map(([z,t],i)=>'<div class="row">'+act('translate','<span lang="zh-Hans">'+z+'</span>'+(translated.has(i)?'<small>'+t+'</small>':''),'storyline','data-index="'+i+'" aria-expanded="'+translated.has(i)+'"')+act('audio',icon('sound'),'iconbtn','aria-label="ฟังประโยคที่ '+(i+1)+'" data-text="'+z+'" data-file="'+l.id+'-story-'+i+'"')+'</div>').join('')+act('gloss','ดูคำว่า '+zh(l.tap),'pill')+(hint?'<div class="lookup">'+zh(l.tap)+' · '+content.nodes[l.tap].pinyin+' · '+content.nodes[l.tap].thai+'</div>':'')+'<h3>'+l.question+'</h3>'+choices(l.choices,'answer');
+if(step===1)body='<h2>ลองตอบด้วยเสียงของคุณ</h2><div class="word-big" lang="zh-Hans">'+l.reply+'</div>'+(l.replyPy?'<i class="pron" lang="zh-Latn">'+escapeHtml(l.replyPy)+'</i>':'')+'<p>'+l.replyThai+'</p><div class="row wrap">'+hear(l.reply,'ฟังตัวอย่าง',l.id+'-reply')+act('record',icon('mic')+(recorder?.state==='recording'?'หยุดอัดเสียง':'อัดเสียงตัวเอง'),'secondary compact')+'</div>'+(recordUrl?'<audio controls src="'+recordUrl+'"></audio>':'')+'<p class="tiny">ฟังเทียบกับตัวอย่างได้ เสียงที่อัดจะอยู่ในหน้านี้จนกดไปต่อ</p>';
+if(step===2) body='<h2>อ่านเรื่องที่'+l.location.replace(/^ที่/,'')+'</h2><p class="tiny">แตะประโยคเพื่อดูความหมาย</p>'+l.story.map(([z,t],i)=>'<div class="row">'+act('translate','<span lang="zh-Hans">'+z+'</span>'+(translated.has(i)?exampleReading(z)+'<small>'+t+'</small>':''),'storyline','data-index="'+i+'" aria-expanded="'+translated.has(i)+'"')+act('audio',icon('sound'),'iconbtn','aria-label="ฟังประโยคที่ '+(i+1)+'" data-text="'+z+'" data-file="'+l.id+'-story-'+i+'"')+'</div>').join('')+act('gloss','ดูคำว่า '+zh(l.tap),'pill')+(hint?'<div class="lookup">'+zh(l.tap)+' · '+content.nodes[l.tap].pinyin+' · '+content.nodes[l.tap].thai+'</div>':'')+'<h3>'+l.question+'</h3>'+choices(l.choices,'answer');
 if(step===3)body='<h2>'+l.prompt+'</h2><form id="typed"><input aria-label="คำตอบภาษาจีน" autocomplete="off" placeholder="พิมพ์ภาษาจีน" required><div class="row wrap"><button class="primary" '+(result?.ok?'disabled':'')+'>ตรวจคำตอบ</button>'+act('solution','ดูตัวอย่างคำตอบ','secondary','type="button"')+'</div></form>'+(hint?'<div class="message">ลองพิมพ์ '+zh(l.solution)+'</div>':'');
 return '<section class="task">'+back+intro(l.title,'ขั้นที่ '+(step+1)+' จาก 4 · '+st[step])+'<div class="stage">'+st.map((_,i)=>'<span class="'+(i<=step?'on':'')+'"></span>').join('')+'</div><article class="sheet stack">'+body+notice()+((result?.ok||step===1)?act('next',step===3?'จบบทเรียน':'ไปต่อ','primary'):'')+'</article></section>'}
 function getLesson(){return content.lessons.find(l=>l.id===activeLesson)}
 const names={listen:'ฟัง',read:'อ่าน',write:'เขียน',word:'ความหมาย',form:'ประกอบอักษรและคำ'};
 function allDue(){return Object.values(state.review).filter(x=>x.due<=Date.now()).sort((a,b)=>a.due-b.due)}
 function pickNewWord(){
-  const candidates=[...new Set([...state.saved,...Object.values(content.graph).flatMap(g=>g.words)])]
+  const candidates=[...new Set([...state.saved,...Object.values(content.graph).flatMap(g=>[...g.words,...g.paths.map(path=>path.at(-1))])])]
     .filter(w=>content.nodes[w] && !state.review['word|'+w]);
   return candidates.length?{key:candidates[Math.floor(Math.random()*candidates.length)],mode:'word',fresh:true}:null;
 }
@@ -382,7 +382,7 @@ async function start(){
     populatePuzzles(content);network=buildNetwork(content,puzzles);render();restoreMapOrSentence();
   }catch{el.innerHTML='<p>โหลดบทเรียนไม่ได้ กรุณารีเฟรชหน้าเพื่อลองอีกครั้ง</p>';return}
   try{
-    const response=await fetch(endpoint+'/rest/v1/learning_editions?slug=eq.thai-linked&select=payload',{headers:{apikey:publishableKey},signal:AbortSignal.timeout(4500)});
+    const response=await fetch(endpoint+'/rest/v1/learning_editions?slug=eq.thai-daily&select=payload',{headers:{apikey:publishableKey},signal:AbortSignal.timeout(4500)});
     if(!response.ok)return;
     const updated=(await response.json())[0]?.payload;
     if(updated?.version===content.version && updated.nodes && updated.graph && updated.roots && updated.lessons){
