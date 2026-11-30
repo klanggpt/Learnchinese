@@ -63,26 +63,56 @@ const wordPageSize = 4;
 let lastView = '';
 let compositionView='network';
 let network,networkState,networkCamera;
+const motionOK=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function openNetwork(term,saved){
   networkState=startNetwork(network,term,saved);
   networkCamera=null;
 }
+function moveCamera(port,anchor,animate=false){
+  const world=port.querySelector('.net-world');
+  port.scrollTo({
+    left:world.offsetLeft+anchor.x-Number(world.dataset.left)-port.clientWidth/2,
+    top:world.offsetTop+anchor.y-Number(world.dataset.top)-port.clientHeight/2,
+    behavior:animate && motionOK()?'smooth':'instant'
+  });
+}
+function centerSelection(port,animate=true){
+  if(port)moveCamera(port,networkState.points.get(selected),animate);
+}
+function captureNetwork(port){
+  if(!port?.isConnected)return;
+  const world=port.querySelector('.net-world');
+  networkCamera={
+    x:port.scrollLeft+port.clientWidth/2-world.offsetLeft+Number(world.dataset.left),
+    y:port.scrollTop+port.clientHeight/2-world.offsetTop+Number(world.dataset.top)
+  };
+}
+function sizeNetworkPort(port){
+  port.style.setProperty('--gutter-x',port.clientWidth/2+'px');
+  port.style.setProperty('--gutter-y',port.clientHeight/2+'px');
+}
+const networkResize=new ResizeObserver(entries=>{
+  for(const {target:port} of entries){
+    if(!port.isConnected)continue;
+    if(port.style.getPropertyValue('--gutter-x')===port.clientWidth/2+'px' &&
+       port.style.getPropertyValue('--gutter-y')===port.clientHeight/2+'px')continue;
+    sizeNetworkPort(port);
+    centerSelection(port,false);
+  }
+});
 function positionNetwork(){
+  networkResize.disconnect();
   const port=document.querySelector('.net-port');
   if(!port)return;
-  const world=port.firstElementChild, anchor=networkCamera||networkState.points.get(selected);
-  port.scrollLeft=anchor.x-Number(world.dataset.left)-port.clientWidth/2;
-  port.scrollTop=anchor.y-Number(world.dataset.top)-port.clientHeight/2;
+  sizeNetworkPort(port);
+  moveCamera(port,networkCamera||networkState.points.get(selected));
   port.onscroll=()=>captureNetwork(port);
+  networkResize.observe(port);
 }
-function captureNetwork(port=document.querySelector('.net-port')){
-  if(!port?.isConnected)return;
-  const world=port.firstElementChild;
-  networkCamera={x:port.scrollLeft+port.clientWidth/2+Number(world.dataset.left),y:port.scrollTop+port.clientHeight/2+Number(world.dataset.top)};
-}
-function exploreNode(term,more=false){
-  captureNetwork();
+function exploreNode(term,more=false,fromList=false){
+  captureNetwork(document.querySelector('.net-port'));
+  const known=new Set(networkState.points.keys());
   selected=term;
   networkState.term=term;
   networkState.edgeLabel='';
@@ -90,9 +120,13 @@ function exploreNode(term,more=false){
   rememberPath();render();
   const port=document.querySelector('.net-port');
   const button=port.querySelector('[aria-pressed="true"]');
-  const box=button.getBoundingClientRect(),frame=port.getBoundingClientRect();
-  if(box.left<frame.left || box.right>frame.right || box.top<frame.top || box.bottom>frame.bottom){
-    networkCamera=null;positionNetwork();
+  centerSelection(port);
+  if(fromList)port.scrollIntoView({block:'nearest',behavior:motionOK()?'smooth':'instant'});
+  if(motionOK()){
+    for(const neighbor of port.querySelectorAll('.net-node[data-near="true"]')){
+      if(!known.has(neighbor.dataset.term))neighbor.classList.add('net-enter');
+    }
+    button.classList.add('net-arrive');
   }
   (more && document.querySelector('.net-more') || button).focus({preventScroll:true});
 }
@@ -286,9 +320,9 @@ case 'compositionView':
   document.querySelector('.atlas-view[aria-pressed="true"]')?.focus({preventScroll:true});
   return;
 case 'netSearch':catalogue.open('network');return;
-case 'netNode':exploreNode(b.dataset.term);return;
+case 'netNode':exploreNode(b.dataset.term,false,!!b.closest('.net-links'));return;
 case 'netMore':exploreNode(selected,true);return;
-case 'netCenter':networkCamera=null;positionNetwork();return;
+case 'netCenter':centerSelection(document.querySelector('.net-port'));return;
 case 'netEdge':{
   const edge=network.edges.get(b.dataset.key);
   if(edge){

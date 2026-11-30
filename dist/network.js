@@ -86,18 +86,18 @@ export function expandNetwork(graph,state){
 
 export function renderNetwork(graph,state,esc){
   const {points,term}=state, edges=graph.neighbors.get(term)||[], entry=graph.entries.get(term);
-  const positions=[...points.values()], margin=230;
+  const positions=[...points.values()], margin=48;
   const minX=Math.min(...positions.map(p=>p.x))-margin,minY=Math.min(...positions.map(p=>p.y))-margin;
   const width=Math.max(...positions.map(p=>p.x))-minX+margin,height=Math.max(...positions.map(p=>p.y))-minY+margin;
   const connected=new Set(edges.map(e=>other(e,term)));
   const visible=edges.filter(e=>points.has(other(e,term))),remaining=edges.length-visible.length;
-  const lines=[];
+  const lines=[],activeLines=[];
   for(const e of graph.edges.values()){
     const a=points.get(e.a),b=points.get(e.b);
     if(!a||!b)continue;
     const active=e.a===term||e.b===term;
     const coords='x1="'+(a.x-minX)+'" y1="'+(a.y-minY)+'" x2="'+(b.x-minX)+'" y2="'+(b.y-minY)+'"';
-    lines.push('<g class="net-edge '+e.type+(active?' active':'')+'"><line '+coords+'/><line class="hit" '+coords+' data-action="netEdge" data-key="'+esc(e.a+'/'+e.b)+'"/></g>');
+    (active?activeLines:lines).push('<g class="net-edge '+e.type+(active?' active':'')+'"><line '+coords+'/><line class="hit" '+coords+' data-action="netEdge" data-key="'+esc(e.a+'/'+e.b)+'"/></g>');
   }
   const buttons=[...points].map(([w,p])=>{
     const n=graph.entries.get(w),active=w===term;
@@ -105,7 +105,7 @@ export function renderNetwork(graph,state,esc){
   }).join('');
   const relations=visible.map(e=>'<button data-action="netNode" data-term="'+esc(other(e,term))+'">'+esc(e.label)+' <span aria-hidden="true">›</span></button>').join('');
   return '<section class="net" aria-label="เครือข่ายอักษร"><div class="net-tools"><button data-action="netSearch">ค้นจุดเริ่มต้น</button><button data-action="netCenter">กลับมาที่จุดที่เลือก</button></div>'
-    +'<div class="net-port" tabindex="0" role="region" aria-label="พื้นที่เลื่อนเครือข่าย แตะจุดเพื่อสำรวจหรือแตะเส้นเพื่อดูความสัมพันธ์"><div class="net-world" data-left="'+minX+'" data-top="'+minY+'" style="width:'+width+'px;height:'+height+'px"><svg width="'+width+'" height="'+height+'" aria-hidden="true">'+lines.join('')+'</svg>'+buttons+'</div></div>'
+    +'<div class="net-port" tabindex="0" role="region" aria-label="พื้นที่เลื่อนเครือข่าย แตะจุดเพื่อสำรวจหรือแตะเส้นเพื่อดูความสัมพันธ์"><div class="net-space"><div class="net-world" data-left="'+minX+'" data-top="'+minY+'" style="width:'+width+'px;height:'+height+'px"><svg width="'+width+'" height="'+height+'" aria-hidden="true">'+lines.concat(activeLines).join('')+'</svg>'+buttons+'</div></div></div>'
     +'<p class="net-hint">แตะจุดเพื่อสำรวจต่อ · แตะเส้นเพื่อดูความสัมพันธ์</p><div class="net-info"><div class="net-heading"><strong lang="zh-Hans">'+esc(term)+'</strong><span lang="zh-Latn">'+esc(entry.pinyin)+'</span><b>'+esc(entry.thai)+'</b></div><p class="net-message" role="status">'+esc(state.edgeLabel||'')+'</p><div class="net-links" aria-label="ความสัมพันธ์ของจุดที่เลือก">'+relations+'</div>'
     +(remaining?'<button class="net-more" data-action="netMore">แสดงอีก '+Math.min(batch,remaining)+' ความสัมพันธ์</button>':'')+'</div></section>';
 }
