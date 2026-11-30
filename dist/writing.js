@@ -1,9 +1,10 @@
 const escapeText = text => String(text).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
-export function createWritingDesk() {
+export function createWritingDesk(playWord) {
   let word = '';
   let position = 0;
   let guided = true;
+  let compare = false;
   let pages = [];
   let canvas;
   let observer;
@@ -16,7 +17,7 @@ export function createWritingDesk() {
     canvas = null;
   }
 
-  function open(term, node) {
+  function open(term, node, context='') {
     close();
     const letters = [...term];
     if (word !== term) {
@@ -24,19 +25,21 @@ export function createWritingDesk() {
       position = 0;
       pages = letters.map(() => []);
       guided = true;
+      compare = false;
     }
     return `<section class="writing-desk" aria-label="พื้นที่ฝึกเขียน">
-      <div class="desk-head"><a class="desk-exit" href="#word/${encodeURIComponent(term)}" aria-label="กลับไปที่รายละเอียดคำ">‹ <span>กลับ</span></a>
+      <div class="desk-head"><a class="desk-exit" href="#word/${encodeURIComponent(term)}${context}" aria-label="กลับไปที่รายละเอียดคำ">‹ <span>กลับ</span></a>
         <h1>ฝึกเขียน</h1><span class="desk-count">ตัวที่ ${position+1} / ${letters.length}</span></div>
-      <div class="desk-info"><div><strong lang="zh-Hans">${escapeText(term)}</strong><i>${escapeText(node.pinyin)}</i></div>
-        <p>${escapeText(node.thai)}</p></div>
-      <div class="desk-work"><div class="tracing-frame"><span class="tracing-letter" lang="zh-Hans" aria-hidden="true" ${guided?'':'hidden'}>${escapeText(letters[position])}</span>
-        <canvas aria-label="เขียนตัว ${escapeText(letters[position])} ด้วยนิ้ว ปากกา หรือเมาส์"></canvas></div></div>
+      <div class="desk-info">${guided?'<div><strong lang="zh-Hans">'+escapeText(term)+'</strong><i>'+escapeText(node.pinyin)+'</i></div>':'<b>คำใบ้</b>'}
+        <p>${escapeText(guided ? node.thai : node.thai.replace(/[\p{Script=Han}⺀-⿟]+/gu,'…'))}</p>${guided?'':'<button class="pill" data-desk-audio>ฟังเสียงคำ</button>'}</div>
+      <div class="desk-work"><div class="tracing-frame"><span class="tracing-letter" lang="zh-Hans" aria-hidden="true" ${guided||compare?'':'hidden'}>${escapeText(letters[position])}</span>
+        <canvas aria-label="พื้นที่เขียนตัวที่ ${position+1}"></canvas></div></div>
       <div class="desk-controls"><div class="desk-tools">
-        <button data-desk="guide" aria-pressed="${guided}">${guided?'ซ่อนตัวลอก':'แสดงตัวลอก'}</button>
+        <button data-desk="guide" aria-pressed="${!guided}">${guided?'เขียนจากคำใบ้':'กลับไปคัดตาม'}</button>
+        ${guided?'':'<button data-desk="compare" aria-pressed="'+compare+'">'+(compare?'ซ่อนต้นแบบ':'เทียบต้นแบบ')+'</button>'}
         <button data-desk="undo">ย้อนขีด</button><button data-desk="clear">ล้างตัวนี้</button></div>
         <div class="desk-bottom"><button class="secondary" data-desk="previous" ${position===0?'disabled':''}>ตัวก่อนหน้า</button>
-        ${position+1<letters.length?'<button class="primary" data-desk="next">ตัวถัดไป</button>':'<a class="primary" href="#word/'+encodeURIComponent(term)+'">เสร็จแล้ว</a>'}</div></div>
+        ${position+1<letters.length?'<button class="primary" data-desk="next">ตัวถัดไป</button>':'<a class="primary" href="#word/'+encodeURIComponent(term)+context+'">เสร็จแล้ว</a>'}</div></div>
     </section>`;
   }
 
@@ -76,8 +79,13 @@ export function createWritingDesk() {
       return {x:(e.clientX-box.left)/box.width, y:(e.clientY-box.top)/box.height};
     };
     const tools = document.querySelector('.desk-controls');
+    const audio = document.querySelector('[data-desk-audio]');
+    if(audio)audio.onclick=()=>playWord(word);
     function update() {
       const empty = !pages[position].length;
+      if(empty && compare){compare=false;redrawView();return}
+      const compareButton=tools.querySelector('[data-desk="compare"]');
+      if(compareButton)compareButton.disabled=empty;
       for (const action of ['undo','clear']) tools.querySelector('[data-desk="'+action+'"]').disabled = empty;
     }
     canvas.onpointerdown = e => {
@@ -100,14 +108,17 @@ export function createWritingDesk() {
       switch (button.dataset.desk) {
         case 'guide':
           guided = !guided;
-          document.querySelector('.tracing-letter').hidden = !guided;
-          button.setAttribute('aria-pressed',String(guided));
-          button.textContent = guided ? 'ซ่อนตัวลอก' : 'แสดงตัวลอก';
+          compare = false;
+          redrawView();
+          break;
+        case 'compare':
+          compare = !compare;
+          redrawView();
           break;
         case 'undo': pages[position].pop(); paint(); update(); break;
         case 'clear': pages[position] = []; paint(); update(); break;
-        case 'previous': position--; redrawView(); break;
-        case 'next': position++; redrawView(); break;
+        case 'previous': position--; compare=false; redrawView(); break;
+        case 'next': position++; compare=false; redrawView(); break;
       }
     };
     observer = new ResizeObserver(paint);

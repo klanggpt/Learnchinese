@@ -1,11 +1,38 @@
+import {gradeReply} from './learning.js';
 import {endpoint,publishableKey} from './config.js';
 import {puzzles} from './composition.js';
 import {createWritingDesk} from './writing.js';
 import {createCatalogue} from './catalogue.js';
 import {createReader} from './readings.js';
-const desk = createWritingDesk();
+const desk = createWritingDesk(w=>play(w,wordFile(w)));
 let reader;
-let articles;
+let articles, originStory='', originLine=0, lastMapUrl='', tappedNode='', tappedPath=-1;
+function originQuery(){
+  return originStory?'?from='+encodeURIComponent(originStory)+'&line='+originLine:'';
+}
+function returnLink(){
+  return originStory?'<a class="reader-return" href="#read/'+originStory+'/'+originLine+'">‹ กลับไปประโยคที่ '+(originLine+1)+'</a>':'';
+}
+function rootsFor(w){
+  return Object.entries(content.graph).filter(([r,g])=>r===w || g.words.includes(w) || g.paths.some(chain=>chain.includes(w))).map(([r])=>r);
+}
+function familyLinks(w){
+  const roots=rootsFor(w);
+  return roots.length?'<div class="family-links"><span>สำรวจหมวด</span>'+roots.map(r=>'<a class="pill" href="#map/'+encodeURIComponent(r)+'/'+encodeURIComponent(w)+originQuery()+'">'+zh(r)+' '+escapeHtml(content.roots[r].thai)+'</a>').join('')+'</div>':'';
+}
+function showFamily(r,w){
+  selectRoot(r);
+  if(!w || !content.nodes[w])return;
+  const g=content.graph[r],index=g.words.indexOf(w);
+  if(index>=0){selected=w;wordPage=Math.floor(index/wordPageSize)}
+  else if(g.paths.some(path=>path.includes(w))){route='parts';selected=w}
+  tappedNode=selected;tappedPath=g.paths.findIndex(chain=>chain.includes(w));
+}
+function inlineWord(w){
+  if(tappedNode!==w)return '';
+  const n=content.nodes[w];
+  return '<div class="node-preview"><b>'+escapeHtml(n.thai)+'</b><span lang="zh-Hans">'+escapeHtml(n.example)+'</span><small>'+escapeHtml(n.translation)+'</small><a href="#word/'+encodeURIComponent(w)+originQuery()+'">ดูคำนี้</a></div>';
+}
 let wordPage = 0;
 const wordPageSize = 4;
 let lastView = '';
@@ -27,36 +54,36 @@ function act(a,label,cls='secondary',extra=''){return '<button class="'+cls+'" d
 function wordFile(w){return 'word-'+Array.from(w,c=>c.codePointAt(0).toString(16)).join('-')}
 function play(text,file){playing?.pause();window.speechSynthesis?.cancel();const native=()=>{if(!('speechSynthesis' in window)){notify('อุปกรณ์นี้เล่นเสียงไม่ได้');return}const u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.rate=.85;const v=speechSynthesis.getVoices().find(v=>/^zh[-_](CN|Hans)/i.test(v.lang));if(v)u.voice=v;u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled')notify('เล่นเสียงไม่ได้ ลองอีกครั้ง')};speechSynthesis.speak(u)};if(!file){native();return}const audio=new Audio('audio/'+encodeURIComponent(file)+'.mp3');playing=audio;audio.play().catch(()=>{if(playing===audio)native()})}
 function hear(w,label,file){return act('audio',icon('sound')+label,'secondary compact','data-text="'+escapeHtml(w)+'" data-file="'+escapeHtml(file||wordFile(w))+'"')}
-function track(key,mode,success,help=false){const k=mode+'|'+key,old=state.review[k]||{level:0};const level=success&&!help?Math.min(4,old.level+1):0;state.review[k]={key,mode,level,due:Date.now()+[0,1,3,7,14][level]*86400000};save()}
+function track(key,mode,success,help=false){const k=mode+'|'+key,old=state.review[k]||{level:0};const level=success&&!help?Math.min(4,old.level+1):0;state.review[k]={...old,key,mode,level,lastAttempt:success?(help?'hint':'correct'):'wrong',due:Date.now()+[0,1,3,7,14][level]*86400000};save()}
 function recordState(){if(recordUrl)URL.revokeObjectURL(recordUrl);recordUrl=null;if(recorder&&recorder.state==='recording'){recorder.onstop=null;recorder.stop();recorder.stream.getTracks().forEach(t=>t.stop())}recorder=null}
 function stopMedia(){if(playing){playing.pause();playing=null}window.speechSynthesis?.cancel();recordState()}
 function page(){return (location.hash.slice(1).split('/')[0]||'map')}
 function navigate(hash){if(location.hash==='#'+hash)render();else location.hash=hash}
-function selectRoot(w){root=w;wordPage=0;route='words';selected=content.graph[root].words[0]}
+function selectRoot(w){root=w;wordPage=0;tappedNode='';const g=content.graph[root];route=g.words.length?'words':'parts';selected=g.words[0]||g.paths[0]?.[1]||root}
 const initialQuiz={人:'休',口:'入口',水:'河',手:'打',木:'林',车:'车站'};
 let buildQuiz=null;
 function quizFor(w){const pool=[w,...puzzles[w].slice(3)];for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}return {w,pool,answer:null}}
 function quizPage(w){if(buildQuiz?.w!==w)buildQuiz=quizFor(w);const q=buildQuiz,f=puzzles[w],ok=q.answer===w;return '<section class="task stack"><a href="#map" class="sub">‹ แผนที่อักษร</a>'+intro('ลองประกอบอักษรและคำ','ลองนึกจากส่วนที่เห็น แล้วเลือกผลลัพธ์')+'<div class="sheet stack"><p class="word-big" lang="zh-Hans">'+f[0]+' + '+f[1]+'</p><h2>'+ (Array.from(w).length===1?'ประกอบเป็นอักษรตัวไหน':'รวมกันแล้วได้คำไหน')+'</h2>'+q.pool.map(v=>act('combine',zh(v),'option','data-word="'+v+'" '+(ok?'disabled':''))).join('')+(q.answer?'<div class="message '+(ok?'':'error')+'" role="status">'+(ok?'ถูกต้อง · '+f[2]:'ลองดูตำแหน่งของส่วนประกอบอีกครั้ง')+'</div>':'')+(ok?act('moreQuiz','ลองข้ออื่น','primary')+' '+act('lookup','เปิดคำนี้','secondary','data-word="'+w+'"'):'')+'</div></section>'}
 function markBtn(w){const b=state.saved.includes(w);return act('bookmark',icon(b?'check':'saved')+(b?'บันทึกแล้ว':'บันทึกคำ'),'secondary compact','data-word="'+w+'" aria-pressed="'+b+'"')}
-function detail(w){const n=content.nodes[w];const form=puzzles[w];return '<section class="detail sheet" aria-label="รายละเอียดคำ"><div class="spread detail-top"><div><strong class="word-big" lang="zh-Hans">'+w+'</strong><i class="pron">'+n.pinyin+'</i></div>'+markBtn(w)+'</div><h3>'+n.thai+'</h3>'+(n.note?'<p class="sub usage-note">'+escapeHtml(n.note)+'</p>':'')+(n.example?'<div class="example"><p lang="zh-Hans">'+n.example+'</p><p>'+n.translation+'</p></div>':'<p class="tiny">ใช้เป็นส่วนประกอบในตัวอักษรจีน</p>')+(form?'<div class="example"><p lang="zh-Hans">'+form[0]+' + '+form[1]+' = '+w+'</p><p>'+form[2]+'</p></div>':'')+'<div class="actions">'+hear(w,'ฟังเสียง')+act('write',icon('pen')+'ฝึกเขียน','secondary compact','data-word="'+w+'"')+'</div></section>'}
+function detail(w){const n=content.nodes[w];const form=puzzles[w];return '<section class="detail sheet" aria-label="รายละเอียดคำ"><div class="spread detail-top"><div><strong class="word-big" lang="zh-Hans">'+w+'</strong><i class="pron">'+n.pinyin+'</i></div>'+markBtn(w)+'</div><h3>'+n.thai+'</h3>'+(n.note?'<p class="sub usage-note">'+escapeHtml(n.note)+'</p>':'')+(n.example?'<div class="example"><p lang="zh-Hans">'+n.example+'</p><p>'+n.translation+'</p></div>':'<p class="tiny">ใช้เป็นส่วนประกอบในตัวอักษรจีน</p>')+(form?'<div class="example"><p lang="zh-Hans">'+form[0]+' + '+form[1]+' = '+w+'</p><p>'+form[2]+'</p></div>':'')+'<div class="actions">'+hear(w,'ฟังเสียง')+act('write',icon('pen')+'ฝึกเขียน','secondary compact','data-word="'+w+'"')+'</div>'+familyLinks(w)+'</section>'}
 function lessonLinks(){return '<div class="lessons">'+content.lessons.map(l=>'<a href="#book/'+l.id+'" class="lessonlink sheet"><span class="tile" lang="zh-Hans">'+l.root+'</span><span><strong>'+l.title+'</strong><small>'+(state.completed[l.id]?'เรียนจบแล้ว · ฝึกซ้ำ':'ฟัง · อ่าน · เขียน')+'</small></span></a>').join('')+'</div>'}
 function node(w){const n=content.nodes[w];return act('node','<span><strong lang="zh-Hans">'+w+'</strong><small>'+n.pinyin+'</small></span><span class="gloss">'+n.thai+'</span>','node','aria-pressed="'+(w===selected)+'" data-word="'+w+'"')}
-function graph(){const g=content.graph[root];if(route==='words')return '<div class="tree"><div class="origin"><strong lang="zh-Hans">'+root+'</strong><small>'+content.nodes[root].pinyin+'</small></div><div class="branches">'+g.words.slice(wordPage*wordPageSize,(wordPage+1)*wordPageSize).map(w=>'<div class="branch">'+node(w)+'</div>').join('')+'</div></div>'+wordControls(g.words);
-return g.paths.map(chain=>'<div class="chain">'+chain.map((w,i)=>(i?icon('chev'):'')+act('node',w,'','aria-pressed="'+(selected===w)+'" lang="zh-Hans" data-word="'+w+'"')).join('')+'</div><p class="tiny">'+chain.slice(1).map((w,i)=>{const prev=chain[i];return (content.nodes[w].kind==='variant'?'รูปแปร':Array.from(w).length===1?'ประกอบเป็นอักษร':'อยู่ในคำ')+' '+w+' · '+content.nodes[w].thai}).join(' / ')+'</p>').join('')}
+function graph(){const g=content.graph[root];if(route==='words')return '<div class="tree"><div class="origin"><strong lang="zh-Hans">'+root+'</strong><small>'+content.nodes[root].pinyin+'</small></div><div class="branches">'+g.words.slice(wordPage*wordPageSize,(wordPage+1)*wordPageSize).map(w=>'<div class="branch">'+node(w)+inlineWord(w)+'</div>').join('')+'</div></div>'+wordControls(g.words);
+return g.paths.map((chain,index)=>'<div class="chain">'+chain.map((w,i)=>(i?icon('chev'):'')+act('node',w,'','aria-pressed="'+(selected===w)+'" lang="zh-Hans" data-path="'+index+'" data-word="'+w+'"')).join('')+'</div>'+(index===tappedPath?inlineWord(selected):'')+'<p class="tiny">'+chain.slice(1).map((w,i)=>{const prev=chain[i];return (content.nodes[w].kind==='variant'?'รูปแปร':Array.from(w).length===1?'ประกอบเป็นอักษร':'อยู่ในคำ')+' '+w+' · '+content.nodes[w].thai}).join(' / ')+'</p>').join('')}
 function intro(title,sub){return '<div class="intro"><h1>'+title+'</h1><p>'+sub+'</p></div>'}
 function wordControls(words){
   const pages = Math.ceil(words.length/wordPageSize);
   return '<div class="word-controls">'+(pages>1?'<div class="page-controls">'+act('wordPage','‹','secondary compact','aria-label="คำชุดก่อนหน้า" data-delta="-1" '+(wordPage===0?'disabled':''))+'<span>ชุด '+(wordPage+1)+' / '+pages+'</span>'+act('wordPage','›','secondary compact','aria-label="คำชุดถัดไป" data-delta="1" '+(wordPage+1===pages?'disabled':''))+'</div>':'')+act('category','ดูคำในหมวด ('+words.length+')','text-button')+'</div>';
 }
 function quizTarget(){
-  return initialQuiz[root] || content.graph[root].paths[0].slice(1).find(w=>puzzles[w]) || content.graph[root].words.find(w=>puzzles[w]);
+  return initialQuiz[root] || content.graph[root].paths.flat().find(w=>w!==root && puzzles[w]) || content.graph[root].words.find(w=>puzzles[w]);
 }
 function mapPage(){
   const meta=content.roots[root], n=content.nodes[root], quiz=quizTarget();
-  return intro('แผนที่อักษร','เริ่มจากหมวดอักษรหนึ่งตัว แล้วตามไปหาคำที่ใช้ได้จริง')
+  return returnLink()+intro('แผนที่อักษร','เริ่มจากหมวดอักษรหนึ่งตัว แล้วตามไปหาคำที่ใช้ได้จริง')
     +'<section class="hero"><img class="land" src="landscape.webp" alt=""><div class="glyphbox" lang="zh-Hans">'+root+'</div><div class="hero-info"><i class="pron">'+n.pinyin+'</i><h2>หมวด'+meta.thai+'</h2><p class="meta">'+meta.strokes+' ขีด · หมวดคังซีที่ '+meta.kangxi+'</p><div class="hero-actions">'+hear(root,'ฟังเสียง')+act('write',icon('pen')+'ฝึกเขียน','secondary compact','data-word="'+root+'"')+'</div></div></section>'
     +'<div class="atlas-tools"><div><strong>หมวดอักษร</strong><small>'+Object.keys(content.roots).length+' หมวดในคลัง</small></div>'+act('roots',icon('search')+'เลือกหมวดอักษร','secondary')+'</div>'
-    +'<div class="section-title"><h2>'+icon('map')+'เส้นทางของ '+zh(root)+'</h2></div><div class="workgrid"><section class="graph-card sheet"><div class="switcher">'+act('route','อยู่ในคำไหน','','data-route="words" aria-pressed="'+(route==='words')+'"')+act('route','ประกอบเป็นอักษร','','data-route="parts" aria-pressed="'+(route==='parts')+'"')+'</div>'+graph()+(quiz?'<div class="quizlink">'+act('quiz',icon('pen')+'ลองประกอบอักษรและคำ','secondary compact','data-word="'+quiz+'"')+'</div>':'')+'</section><div id="detail">'+detail(selected)+'</div></div><h2 class="sectiongap">ลองใช้ในสถานการณ์จริง</h2>'+lessonLinks();
+    +'<div class="section-title"><h2>'+icon('map')+'เส้นทางของ '+zh(root)+'</h2></div><div class="workgrid"><section class="graph-card sheet"><div class="switcher">'+act('route','อยู่ในคำไหน','','data-route="words" '+(content.graph[root].words.length?'':'disabled')+' aria-pressed="'+(route==='words')+'"')+act('route','ประกอบเป็นอักษร','','data-route="parts" '+(content.graph[root].paths.length?'':'disabled')+' aria-pressed="'+(route==='parts')+'"')+'</div>'+graph()+(quiz?'<div class="quizlink">'+act('quiz',icon('pen')+'ลองประกอบอักษรและคำ','secondary compact','data-word="'+quiz+'"')+'</div>':'')+'</section><div id="detail">'+detail(selected)+'</div></div><h2 class="sectiongap">ลองใช้ในสถานการณ์จริง</h2>'+lessonLinks();
 }
 function listWords(words){return words.map(w=>act('lookup','<b lang="zh-Hans">'+w+'</b><i>'+content.nodes[w].pinyin+'</i><span>'+content.nodes[w].thai+'</span>','dictrow','data-word="'+w+'"')).join('')}
 function resetLesson(id){stopMedia();activeLesson=id;step=0;result=null;hint=false;translated=new Set()}
@@ -70,34 +97,72 @@ if(step===2) body='<h2>อ่านเรื่องที่'+l.location.repla
 if(step===3)body='<h2>'+l.prompt+'</h2><form id="typed"><input aria-label="คำตอบภาษาจีน" autocomplete="off" placeholder="พิมพ์ภาษาจีน" required><div class="row wrap"><button class="primary" '+(result?.ok?'disabled':'')+'>ตรวจคำตอบ</button>'+act('solution','ดูตัวอย่างคำตอบ','secondary','type="button"')+'</div></form>'+(hint?'<div class="message">ลองพิมพ์ '+zh(l.solution)+'</div>':'');
 return '<section class="task">'+back+intro(l.title,'ขั้นที่ '+(step+1)+' จาก 4 · '+st[step])+'<div class="stage">'+st.map((_,i)=>'<span class="'+(i<=step?'on':'')+'"></span>').join('')+'</div><article class="sheet stack">'+body+notice()+((result?.ok||step===1)?act('next',step===3?'จบบทเรียน':'ไปต่อ','primary'):'')+'</article></section>'}
 function getLesson(){return content.lessons.find(l=>l.id===activeLesson)}
-function normalize(s){return s.trim().replace(/[\s，。！？、！,.!?]/g,'')}
 const names={listen:'ฟัง',read:'อ่าน',write:'เขียน',word:'ความหมาย',form:'ประกอบอักษรและคำ'};
 function allDue(){return Object.values(state.review).filter(x=>x.due<=Date.now()).sort((a,b)=>a.due-b.due)}
-function makeReview(){const due=allDue()[0];if(due){return {key:due.key,mode:due.mode}}const pool=state.saved.concat(Object.values(content.graph).flatMap(g=>g.words));const opts=[...new Set(pool)].filter(w=>!state.review['word|'+w]);return opts.length?{key:opts[Math.floor(Math.random()*opts.length)],mode:'word'}:null}
-function reviewPage(){review??=makeReview();const due=allDue().length;const lead=intro('ทบทวนคำ','ลองนึกคำตอบด้วยตัวเองก่อนเปิดคำใบ้');if(!review)return lead+'<div class="sheet detail"><h2>ทบทวนครบรอบแล้ว</h2><p>ระบบจะนำคำที่ฝึกกลับมาตามรอบที่บันทึกไว้</p><a class="secondary" href="#book">เลือกบทเรียน</a></div>';const r=review,l=content.lessons.find(l=>l.id===r.key);let body='';
+function pickNewWord(){
+  const candidates=[...new Set([...state.saved,...Object.values(content.graph).flatMap(g=>g.words)])]
+    .filter(w=>content.nodes[w] && !state.review['word|'+w]);
+  return candidates.length?{key:candidates[Math.floor(Math.random()*candidates.length)],mode:'word',fresh:true}:null;
+}
+function reviewPage(){
+  const due=allDue();
+  if(!review && due.length)review={...due[0]};
+  const lead=intro('ทบทวนคำ','ลองนึกคำตอบด้วยตัวเองก่อนเปิดคำใบ้');
+  if(!review)return lead+'<section class="sheet detail stack"><h2>ยังไม่มีคำถึงรอบทบทวน</h2><div class="row wrap">'+act('startNew','ฝึกคำใหม่','primary')+'<a class="secondary" href="#book">ไปเรียนต่อ</a></div></section>';
+  const r=review,l=content.lessons.find(item=>item.id===r.key);let body='';
 if(r.mode==='form'){const f=puzzles[r.key];r.options??=quizFor(r.key).pool;body='<div class="word-big" lang="zh-Hans">'+f[0]+' + '+f[1]+'</div><h3>รวมกันเป็นตัวไหนหรือคำไหน</h3>'+choices(r.options,'reviewAnswer')}else if(r.mode==='word'){const n=content.nodes[r.key];if(!r.options){const others=[...new Set(Object.values(content.nodes).map(v=>v.thai))].filter(th=>th!==n.thai);const first=others.splice(Math.floor(Math.random()*others.length),1)[0];r.options=[first,others[Math.floor(Math.random()*others.length)]];r.options.splice(Math.floor(Math.random()*3),0,n.thai)}body='<div class="word-big" lang="zh-Hans">'+r.key+'</div><h3>คำนี้หมายถึงอะไร</h3>'+choices(r.options,'reviewAnswer');}
 else if(l){body=r.mode==='listen'?'<h2>ฟังแล้วเลือกความหมาย</h2>'+hear(l.line,'ฟังเสียง',l.id)+choices(l.answers,'reviewAnswer'):r.mode==='read'?'<h2>'+l.question+'</h2><p lang="zh-Hans">'+l.story.map(p=>p[0]).join('')+'</p>'+choices(l.choices,'reviewAnswer'):'<h2>'+l.prompt+'</h2><form id="reviewTyped"><input required aria-label="พิมพ์คำตอบ"><button class="primary">ตรวจคำตอบ</button></form>'}
-return lead+'<div class="task sheet detail stack"><p class="tiny">'+names[r.mode]+' · ถึงรอบทบทวน '+due+' รายการ</p>'+body+(r.feedback?'<div class="message" role="status">'+escapeHtml(r.feedback)+'</div>':'')+(r.done?act('newReview','ข้อต่อไป','primary'):'')+'</div>'}
+return lead+'<div class="task sheet detail stack"><p class="tiny">'+(r.fresh?'ฝึกคำใหม่':('ถึงรอบทบทวน '+due.length+' รายการ'))+' · '+names[r.mode]+({wrong:' · ครั้งก่อนตอบผิด',hint:' · ครั้งก่อนใช้คำใบ้',saved:' · คำที่บันทึกไว้'}[r.lastAttempt]||'')+(l?' · '+l.title:reviewOrigin(r.key))+'</p>'+body+(r.feedback?'<div class="message" role="status">'+escapeHtml(r.feedback)+'</div>':'')+(r.done?act('newReview','ข้อต่อไป','primary'):'')+'</div>'}
+function reviewOrigin(w){
+  const story=articles.find(s=>s.id===review?.sourceStory) || articles.find(s=>s.vocab.some(v=>v.zh===w));
+  if(story)return ' · พบในเรื่อง '+escapeHtml(story.title);
+  const r=rootsFor(w)[0];return r?' · หมวด '+r:'';
+}
 function reviewCheck(ok,solution){if(review.done)return;review.done=true;review.feedback=ok?'ถูกต้อง':'คำตอบคือ '+solution;track(review.key,review.mode,ok);render()}
-function render(){if(!content)return;const [tab,param='']=location.hash.slice(1).split('/');let item;try{item=decodeURIComponent(param)}catch{item=''};const writing=tab==='write'&&Object.hasOwn(content.nodes,item);
+function render(){if(!content)return;const [path,query='']=location.hash.slice(1).split('?');
+const [tab,param='',fragment='']=path.split('/');
+let item='',target='';try{item=decodeURIComponent(param);target=decodeURIComponent(fragment)}catch{}
+const params=new URLSearchParams(query);
+const origin=articles.find(story=>story.id===params.get('from'));
+originStory=origin?.id||'';originLine=Math.min(Math.max(parseInt(params.get('line'),10)||0,0),(origin?.lines.length||1)-1);
+if(tab==='map' && content.roots[item] && lastMapUrl!==location.hash){showFamily(item,target);lastMapUrl=location.hash}
+if(tab!=='map')lastMapUrl='';
+const writing=tab==='write'&&Object.hasOwn(content.nodes,item);
 document.body.classList.toggle('is-writing',writing);
 if(!writing)desk.close();
 const navTab=tab==='word'||tab==='write'||!labels[tab]?'map':tab;$('#nav').innerHTML=Object.entries(labels).map(([k,v])=>'<a href="#'+k+'" '+(navTab===k?'aria-current="page"':'')+'>'+icon(k)+v+'</a>').join('');document.title='รอยจีน · '+labels[navTab];if(tab==='book'){const l=content.lessons.find(l=>l.id===item);if(l&&activeLesson!==l.id)resetLesson(l.id);el.innerHTML=l?lessonPage(l):intro('บทเรียน','เลือกสถานการณ์ที่อยากนำไปใช้วันนี้')+lessonLinks()}
 else if(tab==='read')el.innerHTML=reader.render(item);else if(tab==='quiz'&&Object.hasOwn(puzzles,item))el.innerHTML=quizPage(item);else if(tab==='saved')el.innerHTML=intro('คำที่บันทึก','กลับมาอ่าน ฟัง และฝึกเขียนคำที่เลือกเก็บไว้')+(state.saved.length?'<div class="sheet detail">'+listWords(state.saved.filter(w=>content.nodes[w]))+'</div>':'<p>ยังไม่มีคำที่บันทึก เปิดแผนที่แล้วแตะ “บันทึกคำ” ที่คำที่สนใจ</p><a class="secondary" href="#map">เปิดแผนที่อักษร</a>');
-else if(tab==='review')el.innerHTML=reviewPage();else if(tab==='word'&&Object.hasOwn(content.nodes,item))el.innerHTML='<section class="task stack"><a class="sub" href="#map">‹ แผนที่อักษร</a>'+detail(item)+'</section>';else if(tab==='write'&&Object.hasOwn(content.nodes,item)){el.innerHTML=desk.open(item,content.nodes[item]);desk.bind(render)}else el.innerHTML=mapPage();
+else if(tab==='review')el.innerHTML=reviewPage();else if(tab==='word'&&Object.hasOwn(content.nodes,item))el.innerHTML='<section class="task stack">'+(returnLink()||'<a class="sub" href="#map">‹ แผนที่อักษร</a>')+detail(item)+'</section>';else if(tab==='write'&&Object.hasOwn(content.nodes,item)){el.innerHTML=desk.open(item,content.nodes[item],originQuery());desk.bind(render)}else el.innerHTML=mapPage();
 const view=[tab,item,tab==='map'||!tab?root:'',tab==='book'?step:''].join('/');
 if(lastView!==view&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const target=el.querySelector('.hero,.reading-list,.reader-title,.tracing-frame,.task .sheet,.lessons,.detail');target?.animate([{opacity:.45,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:240,easing:'ease-out'})}
 lastView=view;
 }
 const catalogue=createCatalogue(search,()=>content,
-  term=>{selectRoot(term);navigate('map')},
-  (term, inCategory)=>{if(inCategory){selected=term;wordPage=Math.floor(content.graph[root].words.indexOf(term)/wordPageSize);render();document.querySelector('#detail')?.scrollIntoView({block:'nearest'})}else navigate('word/'+encodeURIComponent(term))});
+  term=>{selectRoot(term);lastMapUrl='';navigate('map/'+encodeURIComponent(term)+originQuery())},
+  (term, inCategory)=>{if(inCategory){selected=term;tappedNode=term;wordPage=Math.floor(content.graph[root].words.indexOf(term)/wordPageSize);render();document.querySelector('#detail')?.scrollIntoView({block:'nearest'})}else navigate('word/'+encodeURIComponent(term))});
 async function record(){if(recorder?.state==='recording'){recorder.stop();return}if(recordPending)return;if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){notify('เบราว์เซอร์นี้ไม่รองรับการอัดเสียง ลองพูดตามเสียงตัวอย่างได้');return}recordPending=true;const hash=location.hash;try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});if(hash!==location.hash||step!==1){stream.getTracks().forEach(t=>t.stop());return}recordState();const r=new MediaRecorder(stream);recorder=r;const chunks=[];r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};r.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(recorder!==r)return;recordUrl=URL.createObjectURL(new Blob(chunks,{type:r.mimeType}));render()};r.start();render()}catch{notify('เปิดไมโครโฟนไม่ได้ ลองอนุญาตไมค์หรือฝึกพูดตามตัวอย่าง')}finally{recordPending=false}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||!content)return;const a=b.dataset.action,w=b.dataset.word,l=getLesson(),i=Number(b.dataset.index);
 switch(a){case 'quiz':buildQuiz=null;navigate('quiz/'+encodeURIComponent(w));return;case 'combine':{const old=buildQuiz.answer;buildQuiz.answer=w;track(buildQuiz.w,'form',w===buildQuiz.w,!!old);break}case 'moreQuiz':{const candidates=Object.keys(puzzles).filter(k=>k!==buildQuiz.w);const next=candidates[Math.floor(Math.random()*candidates.length)];buildQuiz=null;navigate('quiz/'+encodeURIComponent(next));return}case 'audio':play(b.dataset.text,b.dataset.file);return;case 'roots':catalogue.open('roots');return;case 'category':catalogue.open('category',root);return;
-case 'wordPage':wordPage+=Number(b.dataset.delta);selected=content.graph[root].words[wordPage*wordPageSize];break;case 'route':route=b.dataset.route;wordPage=0;selected=route==='words'?content.graph[root].words[0]:content.graph[root].paths[0][1];break;case 'node':selected=w;break;case 'bookmark':state.saved=state.saved.includes(w)?state.saved.filter(k=>k!==w):[...state.saved,w];save();break;case 'write':hint=false;navigate('write/'+encodeURIComponent(w));return;case 'lookup':if(search.open)search.close();navigate('word/'+encodeURIComponent(w));return;case 'search':catalogue.open();return;case 'closeSearch':search.close();return;case 'hint':case 'gloss':case 'solution':hint=true;break;case 'record':record();return;case 'restart':resetLesson(l.id);break;case 'next':stopMedia();step++;hint=false;result=null;if(step===4){state.completed[l.id]=true;save()}break;case 'translate':translated.has(i)?translated.delete(i):translated.add(i);break;case 'answer':{const ok=i===(step===0?l.correct:l.answer);track(l.id,step===0?'listen':'read',ok,hint||!!result||translated.size>0);result={ok,text:ok?'ถูกต้อง · '+(step===0?l.line+' · '+l.pinyin+' · '+l.meaning:l.choices[l.answer]):'ลองอีกครั้ง ดูคำใบ้หรือย้อนกลับไปฟังและอ่านได้'};break}case 'newReview':review=null;break;case 'reviewAnswer':{const lesson=content.lessons.find(l=>l.id===review.key);const opts=['word','form'].includes(review.mode)?review.options:review.mode==='listen'?lesson.answers:lesson.choices;const solution=review.mode==='form'?review.key:review.mode==='word'?content.nodes[review.key].thai:review.mode==='listen'?lesson.meaning:lesson.choices[lesson.answer];reviewCheck(opts[i]===solution,solution);return}default:return}render()});
-document.addEventListener('submit',e=>{if(!['typed','reviewTyped'].includes(e.target.id))return;e.preventDefault();const field=e.target.querySelector('input'),l=e.target.id==='typed'?getLesson():content.lessons.find(l=>l.id===review.key);const ok=l.accepted.includes(normalize(field.value));if(e.target.id==='reviewTyped'){reviewCheck(ok,l.solution);return}track(l.id,'write',ok,hint||!!result);result={ok,text:ok?'ถูกต้อง · '+l.solution:'ลองอีกครั้ง หรือเปิดตัวอย่างคำตอบ'};const val=field.value;render();$('#typed input').value=val;if(!ok)$('#typed input').focus()});
-window.addEventListener('hashchange',()=>{stopMedia();if(!location.hash.startsWith('#book/'))activeLesson='';hint=false;render();window.scrollTo(0,0)});document.addEventListener('click',e=>reader?.click(e,render));$('.search-icon').innerHTML=icon('search');
+case 'wordPage':wordPage+=Number(b.dataset.delta);selected=content.graph[root].words[wordPage*wordPageSize];break;case 'route':tappedNode='';route=b.dataset.route;wordPage=0;selected=route==='words'?content.graph[root].words[0]:content.graph[root].paths[0][1];break;case 'node':selected=w;tappedNode=w;tappedPath=Number(b.dataset.path??-1);render();{
+ const preview=Array.from(document.querySelectorAll('.node-preview')).find(n=>n.offsetParent);
+ if(preview){preview.scrollIntoView({block:'nearest'});preview.querySelector('a')?.focus({preventScroll:true})}
+ }return;case 'bookmark':{
+  if(state.saved.includes(w)){state.saved=state.saved.filter(k=>k!==w);if(state.review['word|'+w]?.lastAttempt==='saved')delete state.review['word|'+w]}
+  else {
+    state.saved.push(w);
+    state.review['word|'+w]??={key:w,mode:'word',level:0,due:Date.now(),lastAttempt:'saved',sourceStory:originStory};
+  }
+  save();break;
+}case 'write':hint=false;navigate('write/'+encodeURIComponent(w)+originQuery());return;case 'lookup':if(search.open)search.close();navigate('word/'+encodeURIComponent(w));return;case 'search':catalogue.open();return;case 'closeSearch':search.close();return;case 'hint':case 'gloss':case 'solution':hint=true;break;case 'record':record();return;case 'restart':resetLesson(l.id);break;case 'next':stopMedia();step++;hint=false;result=null;if(step===4){state.completed[l.id]=true;save()}break;case 'translate':translated.has(i)?translated.delete(i):translated.add(i);break;case 'answer':{const ok=i===(step===0?l.correct:l.answer);track(l.id,step===0?'listen':'read',ok,hint||!!result||translated.size>0);result={ok,text:ok?'ถูกต้อง · '+(step===0?l.line+' · '+l.pinyin+' · '+l.meaning:l.choices[l.answer]):'ลองอีกครั้ง ดูคำใบ้หรือย้อนกลับไปฟังและอ่านได้'};break}case 'startNew':review=pickNewWord();if(!review)notify('ฝึกคำในคลังนี้ครบแล้ว');break;
+case 'newReview':{const wasNew=review?.fresh;review=null;if(wasNew && !allDue().length)review=pickNewWord();break}case 'reviewAnswer':{const lesson=content.lessons.find(l=>l.id===review.key);const opts=['word','form'].includes(review.mode)?review.options:review.mode==='listen'?lesson.answers:lesson.choices;const solution=review.mode==='form'?review.key:review.mode==='word'?content.nodes[review.key].thai:review.mode==='listen'?lesson.meaning:lesson.choices[lesson.answer];reviewCheck(opts[i]===solution,solution);return}default:return}render()});
+document.addEventListener('submit',e=>{if(!['typed','reviewTyped'].includes(e.target.id))return;e.preventDefault();const field=e.target.querySelector('input'),l=e.target.id==='typed'?getLesson():content.lessons.find(l=>l.id===review.key);const ok=gradeReply(l,field.value);if(e.target.id==='reviewTyped'){reviewCheck(ok,l.solution);return}track(l.id,'write',ok,hint||!!result);result={ok,text:ok?(l.id==='restaurant'?'ถูกต้อง · ตอบพนักงานสั้น ๆ ได้ว่า 三位。':'ถูกต้อง · '+l.solution):'ลองอีกครั้ง หรือเปิดตัวอย่างคำตอบ'};const val=field.value;render();$('#typed input').value=val;if(!ok)$('#typed input').focus()});
+function restoreSentence(){
+ const match=location.hash.match(/^#read\/[a-z0-9-]+\/(\d+)$/);
+ const line=match && document.getElementById('sentence-'+Number(match[1]));
+ if(line){line.scrollIntoView({block:'center'});line.focus({preventScroll:true});return true}
+ return false;
+}
+window.addEventListener('hashchange',()=>{if(page()!=='review')review=null;stopMedia();if(!location.hash.startsWith('#book/'))activeLesson='';hint=false;render();if(!restoreSentence())window.scrollTo(0,0)});document.addEventListener('click',e=>reader?.click(e,render));$('.search-icon').innerHTML=icon('search');
 function populatePuzzles(data){
   for (const group of Object.values(data.graph)) {
     for (const w of group.words) {
@@ -115,15 +180,16 @@ async function start(){
     articles=await library.json();
     content=await local.json();
     reader=createReader({articles,icon,play,progress:state.readings,save});
-    populatePuzzles(content);render();
+    populatePuzzles(content);render();restoreSentence();
   }catch{el.innerHTML='<p>โหลดบทเรียนไม่ได้ กรุณารีเฟรชหน้าเพื่อลองอีกครั้ง</p>';return}
   try{
-    const response=await fetch(endpoint+'/rest/v1/learning_editions?slug=eq.thai-expanded&select=payload',{headers:{apikey:publishableKey},signal:AbortSignal.timeout(4500)});
+    const response=await fetch(endpoint+'/rest/v1/learning_editions?slug=eq.thai-linked&select=payload',{headers:{apikey:publishableKey},signal:AbortSignal.timeout(4500)});
     if(!response.ok)return;
     const updated=(await response.json())[0]?.payload;
     if(updated?.version===content.version && updated.nodes && updated.graph && updated.roots && updated.lessons){
-      content=updated;populatePuzzles(content);
+      content=updated;
       if(Array.isArray(updated.readings))articles.splice(0,articles.length,...updated.readings);
+      populatePuzzles(content);
     }
   }catch{/* The bundled edition is usable during network interruptions. */}
 }
