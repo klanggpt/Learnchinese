@@ -1,4 +1,5 @@
-import {buildBranches,expandTrail,renderBranches,chooseDestination} from './branches.js';
+import {chooseDestination} from './destinations.js';
+import {buildNetwork,startNetwork,expandNetwork,renderNetwork} from './network.js';
 import {gradeReply} from './learning.js';
 import {endpoint,publishableKey} from './config.js';
 import {puzzles} from './composition.js';
@@ -60,34 +61,41 @@ function inlineWord(w){
 let wordPage = 0;
 const wordPageSize = 4;
 let lastView = '';
-let compositionView='path';
-let expandedBranches=new Set();
-function branchKey(){
-  const chain=content.graph[root].paths[compositionIndex];
-  return chain.slice(0,chain.indexOf(selected)+1).join('/');
-}
-function openSelectedTrail(){
-  const chain=content.graph[root].paths[compositionIndex];
-  if(!chain)return;
-  expandedBranches.add(root);
-  expandTrail(expandedBranches,chain,selected);
-}
-function centerGraph(){
-  const frame=document.querySelector('.kg-scroll');
-  const button=frame?.querySelector('.kg-box[data-active="true"] .kg-term');
-  if(!button)return;
-  const bounds=button.getBoundingClientRect(),port=frame.getBoundingClientRect();
-  frame.scrollLeft+=bounds.left+bounds.width/2-(port.left+port.width/2);
-}
-function focusBranch(key,action='inspectBranch'){
-  const button=Array.from(document.querySelectorAll('.kg-box button')).find(b=>b.dataset.key===key && b.dataset.action===action);
-  const frame=document.querySelector('.kg-scroll');
-  if(!button||!frame)return;
-  const bounds=button.getBoundingClientRect(),port=frame.getBoundingClientRect();
-  frame.scrollLeft+=bounds.left+bounds.width/2-(port.left+port.width/2);
-  button.focus({preventScroll:true});
-}
+let compositionView='network';
+let network,networkState,networkCamera;
 
+function openNetwork(term,saved){
+  networkState=startNetwork(network,term,saved);
+  networkCamera=null;
+}
+function positionNetwork(){
+  const port=document.querySelector('.net-port');
+  if(!port)return;
+  const world=port.firstElementChild, anchor=networkCamera||networkState.points.get(selected);
+  port.scrollLeft=anchor.x-Number(world.dataset.left)-port.clientWidth/2;
+  port.scrollTop=anchor.y-Number(world.dataset.top)-port.clientHeight/2;
+  port.onscroll=()=>captureNetwork(port);
+}
+function captureNetwork(port=document.querySelector('.net-port')){
+  if(!port?.isConnected)return;
+  const world=port.firstElementChild;
+  networkCamera={x:port.scrollLeft+port.clientWidth/2+Number(world.dataset.left),y:port.scrollTop+port.clientHeight/2+Number(world.dataset.top)};
+}
+function exploreNode(term,more=false){
+  captureNetwork();
+  selected=term;
+  networkState.term=term;
+  networkState.edgeLabel='';
+  expandNetwork(network,networkState);
+  rememberPath();render();
+  const port=document.querySelector('.net-port');
+  const button=port.querySelector('[aria-pressed="true"]');
+  const box=button.getBoundingClientRect(),frame=port.getBoundingClientRect();
+  if(box.left<frame.left || box.right>frame.right || box.top<frame.top || box.bottom>frame.bottom){
+    networkCamera=null;positionNetwork();
+  }
+  (more && document.querySelector('.net-more') || button).focus({preventScroll:true});
+}
 
 const $=s=>document.querySelector(s);
 const el=$('#app'), search=$('#searchDialog');
@@ -111,7 +119,7 @@ function recordState(){if(recordUrl)URL.revokeObjectURL(recordUrl);recordUrl=nul
 function stopMedia(){if(playing){playing.pause();playing=null}window.speechSynthesis?.cancel();recordState()}
 function page(){return (location.hash.slice(1).split('/')[0]||'map')}
 function navigate(hash){if(location.hash==='#'+hash)render();else location.hash=hash}
-function selectRoot(w){root=w;wordPage=0;compositionIndex=0;expandedBranches=new Set([w]);tappedNode='';const g=content.graph[root];route=g.words.length?'words':'parts';selected=g.words[0]||g.paths[0]?.[1]||root}
+function selectRoot(w){root=w;wordPage=0;compositionIndex=0;networkState=null;networkCamera=null;tappedNode='';const g=content.graph[root];route=g.words.length?'words':'parts';selected=g.words[0]||g.paths[0]?.[1]||root}
 const initialQuiz={人:'休',口:'入口',水:'河',手:'打',木:'林',车:'车站'};
 let buildQuiz=null;
 function quizFor(w){const pool=[w,...puzzles[w].slice(3)];for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}return {w,pool,answer:null}}
@@ -134,26 +142,24 @@ function selectComposition(index){
 
 function rememberPath(){
   const params=new URLSearchParams(originQuery());
-  if(route==='parts')params.set('path',content.graph[root].paths[compositionIndex].at(-1));
-  if(route==='parts' && compositionView==='branches')params.set('view','branches');
+  const targetPath=content.graph[root].paths[compositionIndex];
+  if(route==='parts' && targetPath)params.set('path',targetPath.at(-1));
+  if(route==='parts' && compositionView==='network')params.set('view','network');
   const query=params.toString();
   const hash='#map/'+encodeURIComponent(root)+'/'+encodeURIComponent(selected)+(query?'?'+query:'');
-  history.replaceState({...history.state,atlasBranches:compositionView==='branches'?[...expandedBranches]:null},'',hash);
+  history.replaceState({...history.state,atlasNetwork:route==='parts' && compositionView==='network' && networkState?{points:[...networkState.points]}:null},'',hash);
   lastMapUrl=location.hash;
 }
 
 function compositionGraph(paths){
   const path=paths[compositionIndex] || paths[0];
-  if(!path)return '';
-  const end=path.at(-1), entry=content.nodes[end];
-  const modeButton=(id,label)=>act('compositionView',icon(id==='branches'?'map':'book')+label,'atlas-view','data-view="'+id+'" aria-pressed="'+(compositionView===id)+'"');
-  const modes='<div class="atlas-views" role="group" aria-label="มุมมองการประกอบอักษร">'+modeButton('path','เส้นทาง')+modeButton('branches','แผนผังแตกกิ่ง')+'</div>';
-  const picker=paths.length===1?'':act('destinations','<span class="destination-current"><small>คำปลายทาง</small><span>'+withReading(end)+'<span>'+escapeHtml(entry.thai)+'</span></span></span><span class="destination-change">เปลี่ยนคำ '+icon('chev')+'</span>','destination-trigger','id="composition-path" aria-haspopup="dialog" aria-controls="destination-dialog"');
-  if(compositionView==='branches'){
-    const tree=buildBranches(paths);
-    const hasCollapsed=paths.some(chain=>chain.slice(0,-1).some((_,i)=>!expandedBranches.has(chain.slice(0,i+1).join('/'))));
-    const graphic=renderBranches({tree,nodes:content.nodes,expanded:expandedBranches,selected:branchKey(),escapeHtml});
-    return modes+picker+'<div class="kg-toolbar"><span>แตะคำเพื่อดูความหมาย</span>'+act('branchDepth',hasCollapsed?'ขยายทุกกิ่ง':'ย่อกิ่ง','text-button','data-expand="'+hasCollapsed+'"')+'</div>'+graphic+inlineWord(selected);
+  const end=path?.at(-1), entry=content.nodes[end];
+  const modeButton=(id,label)=>act('compositionView',icon(id==='network'?'map':'book')+label,'atlas-view','data-view="'+id+'" aria-pressed="'+(compositionView===id)+'"');
+  const modes='<div class="atlas-views" role="group" aria-label="มุมมองการประกอบอักษร">'+(path?modeButton('path','เส้นทาง'):'')+modeButton('network','เครือข่าย')+'</div>';
+  const picker=paths.length<2?'':act('destinations','<span class="destination-current"><small>คำปลายทาง</small><span>'+withReading(end)+'<span>'+escapeHtml(entry.thai)+'</span></span></span><span class="destination-change">เปลี่ยนคำ '+icon('chev')+'</span>','destination-trigger','id="composition-path" aria-haspopup="dialog" aria-controls="destination-dialog"');
+  if(compositionView==='network' || !path){
+    if(!networkState || networkState.term!==selected)openNetwork(selected);
+    return modes+renderNetwork(network,networkState,escapeHtml);
   }
   const steps=path.map((term,i)=>{
     const n=content.nodes[term], last=i===path.length-1;
@@ -176,29 +182,9 @@ function showDestinations(){
   const paths=content.graph[root].paths;
   chooseDestination(destinationDialog,paths,content.nodes,compositionIndex,index=>{
     selectComposition(index);
-    if(compositionView==='branches'){
-      selected=paths[index].at(-1);
-      tappedNode=selected;
-      openSelectedTrail();
-    }
     rememberPath();render();
-    if(compositionView==='branches')focusBranch(branchKey());
-    else document.querySelector('#composition-path')?.focus({preventScroll:true});
+    document.querySelector('#composition-path')?.focus({preventScroll:true});
   },icon);
-}
-
-function actOnBranch(action,key){
-  const chain=key.split('/');
-  const paths=content.graph[root].paths;
-  const matches=path=>chain.every((term,i)=>path[i]===term);
-  if(!matches(paths[compositionIndex]))compositionIndex=paths.findIndex(matches);
-  if(compositionIndex<0)return;
-  selected=chain.at(-1);tappedNode=selected;
-  if(action==='toggleBranch'){
-    if(expandedBranches.has(key))expandedBranches.delete(key);
-    else expandedBranches.add(key);
-  }
-  rememberPath();render();focusBranch(key,action);
 }
 
 function intro(title,sub){return '<div class="intro"><h1>'+title+'</h1><p>'+sub+'</p></div>'}
@@ -215,7 +201,7 @@ function mapPage(){
   return returnLink()+intro('แผนที่อักษร','เริ่มจากหมวดอักษรหนึ่งตัว แล้วตามไปหาคำที่ใช้ได้จริง')
     +'<section class="hero"><img class="land" src="landscape.webp" alt=""><div class="glyphbox" lang="zh-Hans">'+root+'</div><div class="hero-info"><i class="pron">'+n.pinyin+'</i><h2>หมวด'+meta.thai+'</h2><p class="meta">'+meta.strokes+' ขีด · หมวดคังซีที่ '+meta.kangxi+'</p><div class="hero-actions">'+hear(root,'ฟังเสียง')+act('write',icon('pen')+'ฝึกเขียน','secondary compact','data-word="'+root+'"')+'</div></div></section>'
     +'<div class="atlas-tools"><div><strong>หมวดอักษร</strong><small>'+Object.keys(content.roots).length+' หมวดในคลัง</small></div>'+act('roots',icon('search')+'เลือกหมวดอักษร','secondary')+'</div>'
-    +'<div class="section-title"><h2>'+icon('map')+'เส้นทางของ '+zh(root)+'</h2></div><div class="workgrid"><section class="graph-card sheet"><div class="switcher">'+act('route','อยู่ในคำไหน','','data-route="words" '+(content.graph[root].words.length?'':'disabled')+' aria-pressed="'+(route==='words')+'"')+act('route','ประกอบเป็นอักษร','','data-route="parts" '+(content.graph[root].paths.length?'':'disabled')+' aria-pressed="'+(route==='parts')+'"')+'</div>'+graph()+(quiz?'<div class="quizlink">'+act('quiz',icon('pen')+'ลองประกอบอักษรและคำ','secondary compact','data-word="'+quiz+'"')+'</div>':'')+'</section><div id="detail">'+detail(selected)+'</div></div><h2 class="sectiongap">ลองใช้ในสถานการณ์จริง</h2>'+lessonLinks();
+    +'<div class="section-title"><h2>'+icon('map')+'เส้นทางของ '+zh(root)+'</h2></div><div class="workgrid"><section class="graph-card sheet"><div class="switcher">'+act('route','อยู่ในคำไหน','','data-route="words" '+(content.graph[root].words.length?'':'disabled')+' aria-pressed="'+(route==='words')+'"')+act('route','ประกอบเป็นอักษร','','data-route="parts" aria-pressed="'+(route==='parts')+'"')+'</div>'+graph()+(quiz?'<div class="quizlink">'+act('quiz',icon('pen')+'ลองประกอบอักษรและคำ','secondary compact','data-word="'+quiz+'"')+'</div>':'')+'</section><div id="detail">'+(content.nodes[selected]?detail(selected):'')+'</div></div><h2 class="sectiongap">ลองใช้ในสถานการณ์จริง</h2>'+lessonLinks();
 }
 function listWords(words){return words.map(w=>act('lookup','<b lang="zh-Hans">'+w+'</b><i>'+content.nodes[w].pinyin+'</i><span>'+content.nodes[w].thai+'</span>','dictrow','data-word="'+w+'"')).join('')}
 function resetLesson(id){stopMedia();activeLesson=id;step=0;result=null;hint=false;translated=new Set()}
@@ -259,13 +245,12 @@ const origin=articles.find(story=>story.id===params.get('from'));
 originStory=origin?.id||'';originLine=Math.min(Math.max(parseInt(params.get('line'),10)||0,0),(origin?.lines.length||1)-1);
 if(tab==='map' && Object.hasOwn(content.roots,item) && lastMapUrl!==location.hash){
   showFamily(item,target,params.get('path'));
-  compositionView=params.get('view')==='branches'?'branches':'path';
-  if(compositionView==='branches'&&content.graph[root].paths.length){
+  const requested=params.get('view');
+  compositionView=requested==='network'||requested==='branches'||!params.has('path')?'network':'path';
+  if(requested==='network'||requested==='branches'){
     route='parts';
-    const chain=content.graph[root].paths[compositionIndex];
-    if(!chain.includes(selected))selected=root;
-    if(Array.isArray(history.state?.atlasBranches))expandedBranches=new Set(history.state.atlasBranches);
-    else openSelectedTrail();
+    selected=network.neighbors.has(target)?target:root;
+    openNetwork(selected,history.state?.atlasNetwork);
   }
   lastMapUrl=location.hash;
 }
@@ -279,11 +264,15 @@ else if(tab==='review')el.innerHTML=reviewPage();else if(tab==='word'&&Object.ha
 const view=[tab,item,tab==='map'||!tab?root:'',tab==='book'?step:''].join('/');
 if(lastView!==view&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const target=el.querySelector('.hero,.reading-list,.reader-title,.tracing-frame,.task .sheet,.lessons,.detail');target?.animate([{opacity:.45,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:240,easing:'ease-out'})}
 lastView=view;
-if(document.querySelector('.kg-scroll'))centerGraph();
+positionNetwork();
 }
 const catalogue=createCatalogue(search,()=>content,
   term=>{selectRoot(term);lastMapUrl='';navigate('map/'+encodeURIComponent(term)+originQuery())},
-  (term, inCategory)=>{if(inCategory){selected=term;tappedNode=term;wordPage=Math.floor(content.graph[root].words.indexOf(term)/wordPageSize);render();document.querySelector('#detail')?.scrollIntoView({block:'nearest'})}else navigate('word/'+encodeURIComponent(term))});
+  (term, inCategory)=>{if(inCategory){selected=term;tappedNode=term;wordPage=Math.floor(content.graph[root].words.indexOf(term)/wordPageSize);render();document.querySelector('#detail')?.scrollIntoView({block:'nearest'})}else navigate('word/'+encodeURIComponent(term))},
+  ()=>network,term=>{
+    selected=term;openNetwork(term);rememberPath();render();
+    document.querySelector('.net-node[aria-pressed=true]')?.focus({preventScroll:true});
+  });
 async function record(){if(recorder?.state==='recording'){recorder.stop();return}if(recordPending)return;if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){notify('เบราว์เซอร์นี้ไม่รองรับการอัดเสียง ลองพูดตามเสียงตัวอย่างได้');return}recordPending=true;const hash=location.hash;try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});if(hash!==location.hash||step!==1){stream.getTracks().forEach(t=>t.stop());return}recordState();const r=new MediaRecorder(stream);recorder=r;const chunks=[];r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};r.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(recorder!==r)return;recordUrl=URL.createObjectURL(new Blob(chunks,{type:r.mimeType}));render()};r.start();render()}catch{notify('เปิดไมโครโฟนไม่ได้ ลองอนุญาตไมค์หรือฝึกพูดตามตัวอย่าง')}finally{recordPending=false}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||!content)return;const a=b.dataset.action,w=b.dataset.word,l=getLesson(),i=Number(b.dataset.index);
 switch(a){
@@ -291,21 +280,25 @@ case 'destinations':showDestinations();return;
 case 'closeDestinations':destinationDialog.close();return;
 case 'compositionView':
   compositionView=b.dataset.view;
-  if(compositionView==='branches')openSelectedTrail();
+  if(compositionView==='network')openNetwork(selected);
+  else if(!content.graph[root].paths[compositionIndex]?.includes(selected))selectComposition(compositionIndex);
   rememberPath();render();
   document.querySelector('.atlas-view[aria-pressed="true"]')?.focus({preventScroll:true});
-  if(compositionView==='branches')centerGraph();
   return;
-case 'inspectBranch':case 'toggleBranch':actOnBranch(a,b.dataset.key);return;
-case 'branchDepth':
-  expandedBranches=new Set([root]);
-  if(b.dataset.expand==='true')for(const chain of content.graph[root].paths)expandTrail(expandedBranches,chain,chain.at(-1));
-  else {selected=root;tappedNode=''}
-  rememberPath();render();centerGraph();
-  document.querySelector('[data-action="branchDepth"]')?.focus({preventScroll:true});
+case 'netSearch':catalogue.open('network');return;
+case 'netNode':exploreNode(b.dataset.term);return;
+case 'netMore':exploreNode(selected,true);return;
+case 'netCenter':networkCamera=null;positionNetwork();return;
+case 'netEdge':{
+  const edge=network.edges.get(b.dataset.key);
+  if(edge){
+    networkState.edgeLabel=edge.label;
+    document.querySelector('.net-message').textContent=edge.label;
+  }
   return;
+}
 case 'quiz':buildQuiz=null;navigate('quiz/'+encodeURIComponent(w));return;case 'combine':{const old=buildQuiz.answer;buildQuiz.answer=w;track(buildQuiz.w,'form',w===buildQuiz.w,!!old);break}case 'moreQuiz':{const candidates=Object.keys(puzzles).filter(k=>k!==buildQuiz.w);const next=candidates[Math.floor(Math.random()*candidates.length)];buildQuiz=null;navigate('quiz/'+encodeURIComponent(next));return}case 'audio':play(b.dataset.text,b.dataset.file);return;case 'roots':catalogue.open('roots');return;case 'category':catalogue.open('category',root);return;
-case 'wordPage':wordPage+=Number(b.dataset.delta);selected=content.graph[root].words[wordPage*wordPageSize];break;case 'route':tappedNode='';route=b.dataset.route;wordPage=0;if(route==='parts')selectComposition(compositionIndex);else selected=content.graph[root].words[0];rememberPath();break;case 'node':selected=w;tappedNode=w;if(route==='parts')rememberPath();render();{
+case 'wordPage':wordPage+=Number(b.dataset.delta);selected=content.graph[root].words[wordPage*wordPageSize];break;case 'route':tappedNode='';route=b.dataset.route;wordPage=0;if(route==='parts'){if(content.graph[root].paths.length)selectComposition(compositionIndex);else{compositionView='network';selected=root}if(compositionView==='network')openNetwork(selected)}else selected=content.graph[root].words[0];rememberPath();break;case 'node':selected=w;tappedNode=w;if(route==='parts')rememberPath();render();{
  const preview=Array.from(document.querySelectorAll('.node-preview')).find(n=>n.offsetParent);
  if(preview){preview.scrollIntoView({block:'nearest'});preview.querySelector('a')?.focus({preventScroll:true})}
  else document.querySelector('.step-button[aria-pressed="true"]')?.focus({preventScroll:true});
@@ -325,7 +318,15 @@ function restoreSentence(){
  if(line){line.scrollIntoView({block:'center'});line.focus({preventScroll:true});return true}
  return false;
 }
-window.addEventListener('hashchange',()=>{if(page()!=='review')review=null;stopMedia();if(destinationDialog.open)destinationDialog.close();if(!location.hash.startsWith('#book/'))activeLesson='';hint=false;render();if(!restoreSentence())window.scrollTo(0,0)});document.addEventListener('click',e=>reader?.click(e,render));$('.search-icon').innerHTML=icon('search');
+function restoreMapOrSentence(){
+  const params=new URLSearchParams(location.hash.split('?')[1]);
+  if(page()==='map' && ['network','branches'].includes(params.get('view'))){
+    const modes=document.querySelector('.atlas-views');
+    if(modes){modes.scrollIntoView({block:'start'});return true}
+  }
+  return restoreSentence();
+}
+window.addEventListener('hashchange',()=>{if(page()!=='review')review=null;stopMedia();if(destinationDialog.open)destinationDialog.close();if(!location.hash.startsWith('#book/'))activeLesson='';hint=false;render();if(!restoreMapOrSentence())window.scrollTo(0,0)});document.addEventListener('click',e=>reader?.click(e,render));$('.search-icon').innerHTML=icon('search');
 function populatePuzzles(data){
   for (const group of Object.values(data.graph)) {
     for (const w of group.words) {
@@ -344,7 +345,7 @@ async function start(){
     articles=await library.json();
     content=await local.json();
     reader=createReader({articles,icon,play,progress:state.readings,save});
-    populatePuzzles(content);render();restoreSentence();
+    populatePuzzles(content);network=buildNetwork(content,puzzles);render();restoreMapOrSentence();
   }catch{el.innerHTML='<p>โหลดบทเรียนไม่ได้ กรุณารีเฟรชหน้าเพื่อลองอีกครั้ง</p>';return}
   try{
     const response=await fetch(endpoint+'/rest/v1/learning_editions?slug=eq.thai-linked&select=payload',{headers:{apikey:publishableKey},signal:AbortSignal.timeout(4500)});
@@ -354,6 +355,7 @@ async function start(){
       content=updated;
       if(Array.isArray(updated.readings))articles.splice(0,articles.length,...updated.readings);
       populatePuzzles(content);
+      network=buildNetwork(content,puzzles);
     }
   }catch{/* The bundled edition is usable during network interruptions. */}
 }
