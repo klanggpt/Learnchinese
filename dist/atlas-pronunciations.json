@@ -248,7 +248,14 @@
     "我们拿着两张车票上车。": "Wǒmen názhe liǎng zhāng chēpiào shàng chē.",
     "我和妈妈出去吃早饭。": "Wǒ hé māma chūqu chī zǎofàn.",
     "她点了面包，我点了米粉。": "Tā diǎn le miànbāo, wǒ diǎn le mǐfěn.",
-    "吃完以后，我们一起走路回家。": "Chī wán yǐhòu, wǒmen yìqǐ zǒu lù huí jiā."
+    "吃完以后，我们一起走路回家。": "Chī wán yǐhòu, wǒmen yìqǐ zǒu lù huí jiā.",
+    "他是我的朋友。": "Tā shì wǒ de péngyou.",
+    "门口有三个人。": "Ménkǒu yǒu sān ge rén.",
+    "这家医院叫人民医院。": "Zhè jiā yīyuàn jiào Rénmín Yīyuàn.",
+    "下雨了，人们都打开了伞。": "Xià yǔ le, rénmen dōu dǎkāi le sǎn.",
+    "这是我的个人意见。": "Zhè shì wǒ de gèrén yìjiàn.",
+    "这个包裹要本人来取。": "Zhège bāoguǒ yào běnrén lái qǔ.",
+    "这是别人的座位。": "Zhè shì biérén de zuòwèi."
   },
   "pieces": {
     "家": "jiā",
@@ -438,6 +445,9 @@
     "牛": "niú",
     "厅": "tīng",
     "户": "hù",
-    "早": "zǎo"
+    "早": "zǎo",
+    "民": "mín",
+    "丨": "gǔn",
+    "别": "bié"
   }
 }

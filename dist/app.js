@@ -382,7 +382,7 @@ async function start(){
     populatePuzzles(content);network=buildNetwork(content,puzzles);render();restoreMapOrSentence();
   }catch{el.innerHTML='<p>โหลดบทเรียนไม่ได้ กรุณารีเฟรชหน้าเพื่อลองอีกครั้ง</p>';return}
   try{
-    const response=await fetch(endpoint+'/rest/v1/learning_editions?slug=eq.thai-daily&select=payload',{headers:{apikey:publishableKey},signal:AbortSignal.timeout(4500)});
+    const response=await fetch(endpoint+'/rest/v1/learning_editions?slug=eq.thai-ren-01&select=payload',{headers:{apikey:publishableKey},signal:AbortSignal.timeout(4500)});
     if(!response.ok)return;
     const updated=(await response.json())[0]?.payload;
     if(updated?.version===content.version && updated.nodes && updated.graph && updated.roots && updated.lessons){
