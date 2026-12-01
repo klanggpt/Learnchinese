@@ -13,11 +13,12 @@ const verbs={variant:'มีรูปแปรเป็น',part:'เป็น�
 // These are phonetic components in the character, not pronunciation rules.
 const phonetics={糖:'唐',粉:'分',菜:'采',病:'丙',房:'方',河:'可',打:'丁',忙:'亡',晴:'青',妈:'马',请:'青',饭:'反',钱:'戋',跑:'包',破:'皮',骑:'奇',被:'皮'};
 
-export function buildNetwork(data,puzzles){
+export function buildNetwork(data,puzzles,{extraPieces={},extraEdges=[]}={}){
   const entries=new Map(Object.entries(data.nodes));
   for(const [term,[pinyin,thai]] of Object.entries(pieces)){
     if(!entries.has(term))entries.set(term,{pinyin,thai});
   }
+  for(const [term,entry] of Object.entries(extraPieces))if(!entries.has(term))entries.set(term,entry);
   const edges=new Map(), neighbors=new Map();
   function connect(a,b,type){
     if(a===b || !entries.has(a) || !entries.has(b))return;
@@ -45,6 +46,7 @@ export function buildNetwork(data,puzzles){
       }
     }
   }
+  for(const [a,b,type] of extraEdges)connect(a,b,type);
   for(const term of entries.keys()){
     if([...term].length>1)for(const character of term)connect(character,term,'word');
   }
